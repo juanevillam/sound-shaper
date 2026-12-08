@@ -60,7 +60,16 @@ export function StateWrap({
     <ScrollView
       contentInsetAdjustmentBehavior={top ? 'automatic' : 'never'}
       contentContainerStyle={top ? undefined : styles.centred}
-      alwaysBounceVertical={false}
+      // A `top` state MUST bounce. `automatic` insets only the axes UIKit
+      // counts as scrollable, and a vertical axis whose content is shorter
+      // than the frame is scrollable ONLY if it bounces. Home's three bone
+      // rows are 771pt against an 852–874pt screen, so with bounce off the
+      // skeleton got NO inset at all and stood under the large title (Juan's
+      // iPhone, reinstall with a session, 2026-11-26) — whether it did
+      // depended on UIKit also picking it as the bar's content scroll view,
+      // which it does not reliably do for a view mounted after the delay.
+      // Centred states stay rigid: they take `never` and cannot scroll.
+      alwaysBounceVertical={top}
       // Harmless where there is no keyboard, required where there is: Explore
       // reaches these states with the search field focused.
       keyboardShouldPersistTaps="handled"
