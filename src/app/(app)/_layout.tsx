@@ -18,11 +18,13 @@ import { useTrophyContent } from '@/hooks/useTrophyContent';
 import { useTrophyTriggers } from '@/hooks/useTrophyTriggers';
 import { type TranslationKey, useI18n } from '@/i18n';
 import { haptics } from '@/lib/haptics';
+import { PLATINUM_RATE_RANGE, rateLabel } from '@/lib/player';
 import { IOS_FORM_SHEETS, IOS_SHEET_SCREENS } from '@/lib/sheetRoutes';
+import { usePlatinumRewardNotice } from '@/lib/speedReward';
 import { playTrophySound, preloadTrophySounds } from '@/lib/trophySound';
 import { useAuthStore } from '@/store/auth';
 import { TrophyOverlay } from '@/trophies';
-import { makeGlassUnderlay } from '@/ui';
+import { makeGlassUnderlay, useSnackbar } from '@/ui';
 
 // iOS: the banner's surface is the portfolio's one floating-glass surface,
 // the same material Topper's unlock banner and this app's now-playing banner
@@ -57,6 +59,24 @@ function AuthenticatedSubscriptions() {
    * all. It rides the same snapshot the grid does; see `useOfflineMirror`.
    */
   useOfflineMirror();
+  /**
+   * THE PLATINUM'S REWARD IS SAID ONCE, AFTER ITS BANNER (Juan, 2026-12-08):
+   * the Shape sheet's speed slider now reaches 0.5× and 1.5×, and nothing on
+   * screen would tell anyone. `app`-scoped, because it is addressed to the
+   * person rather than to whatever surface happens to be on top.
+   */
+  const { t, locale } = useI18n();
+  const { showSnackbar } = useSnackbar();
+  usePlatinumRewardNotice(() =>
+    showSnackbar(
+      t('trophies.speedReward', {
+        min: rateLabel(PLATINUM_RATE_RANGE.min, locale),
+        max: rateLabel(PLATINUM_RATE_RANGE.max, locale),
+      }),
+      undefined,
+      { scope: 'app' },
+    ),
+  );
   return null;
 }
 

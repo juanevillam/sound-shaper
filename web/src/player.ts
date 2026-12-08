@@ -7,8 +7,9 @@ import {
   type ClipRange,
   type RepeatMode,
 } from '@app/lib/clipQueue';
-import { RATE_MAX, RATE_MIN, snapRate } from '@app/lib/player';
+import { snapRate } from '@app/lib/player';
 import { EQ_PRESETS, type EffectLevel } from '@app/lib/shapeDsp';
+import { currentRateRange } from '@app/lib/speedReward';
 
 import { forgetMemberSince } from './account';
 import { autoDjState } from './autoDj';
@@ -471,7 +472,8 @@ export const setBand = (index: number, db: number) => {
 };
 
 export const setRate = (rate: number) => {
-  const snapped = Math.min(RATE_MAX, Math.max(RATE_MIN, snapRate(rate)));
+  // The platinum widens the range (`speedReward`); `snapRate` clamps to it.
+  const snapped = snapRate(rate, currentRateRange());
 
   if (element) element.playbackRate = snapped;
   set({ rate: snapped });

@@ -248,9 +248,13 @@ export const translations = {
           description: 'Save {count} clips of your own.',
         },
         platinum: {
-          description: 'Earn every other trophy.',
+          description:
+            'Earn every other trophy. Unlocks slower and faster playback speeds.',
         },
       },
+      // The toast after the platinum's banner: what the reward is.
+      speedReward:
+        'Platinum reward: Playback Speed now goes from {min} to {max}.',
     },
     settings: {
       account: {
@@ -619,9 +623,12 @@ export const translations = {
           description: 'Guarda {count} clips propios.',
         },
         platinum: {
-          description: 'Consigue todos los demás trofeos.',
+          description:
+            'Consigue todos los demás trofeos. Desbloquea velocidades de reproducción más lentas y más rápidas.',
         },
       },
+      speedReward:
+        'Recompensa de platino: la velocidad de reproducción ahora va de {min} a {max}.',
     },
     settings: {
       account: {
@@ -980,9 +987,10 @@ export const translations = {
           description: '存储 {count} 个你自己的片段。',
         },
         platinum: {
-          description: '获得其他所有奖杯。',
+          description: '获得其他所有奖杯。解锁更慢和更快的播放速度。',
         },
       },
+      speedReward: '白金奖励：播放速度现在可从{min}调到{max}。',
     },
     settings: {
       account: {

@@ -36,6 +36,32 @@ export const RATE_MAX = 1.25;
 export const RATE_STEP = 0.05;
 
 /**
+ * THE PLATINUM'S REWARD IS THE OLD RANGE BACK (Juan, 2026-12-08). Earning
+ * every trophy widens the slider to 0.5×–1.5× — the range this app shipped
+ * before 2026-09-16, and the one the patched phase vocoder was signed off on
+ * by ear on hardware, so no new DSP territory is opened by the reward.
+ * 0.25×–1.75× was the other candidate; it is also symmetric, but nothing has
+ * listened to the stretcher out there yet.
+ *
+ * It keeps the base step, so 1× is still the slider's exact midpoint (stop 10
+ * of 20) and every base stop is still a stop.
+ */
+export const RATE_MIN_PLATINUM = 0.5;
+export const RATE_MAX_PLATINUM = 1.5;
+
+export type RateRange = { min: number; max: number };
+
+export const BASE_RATE_RANGE: RateRange = { min: RATE_MIN, max: RATE_MAX };
+export const PLATINUM_RATE_RANGE: RateRange = {
+  min: RATE_MIN_PLATINUM,
+  max: RATE_MAX_PLATINUM,
+};
+
+/** The range a person may set, by whether they hold the platinum. */
+export const rateRangeFor = (platinum: boolean): RateRange =>
+  platinum ? PLATINUM_RATE_RANGE : BASE_RATE_RANGE;
+
+/**
  * A slider's raw value → the nearest stop, clamped to the range.
  *
  * FLOAT MATH ON THESE STEPS DRIFTS, and it drifts twice over: a slider hands
@@ -47,9 +73,12 @@ export const RATE_STEP = 0.05;
  * It used to be `Math.round(value / RATE_STEP) / 10` inline in both sheets, a
  * form that silently encoded the step being a tenth.
  */
-export const snapRate = (value: number): number => {
+export const snapRate = (
+  value: number,
+  range: RateRange = BASE_RATE_RANGE,
+): number => {
   const stepped = Math.round(value / RATE_STEP) * RATE_STEP;
-  const clamped = Math.min(RATE_MAX, Math.max(RATE_MIN, stepped));
+  const clamped = Math.min(range.max, Math.max(range.min, stepped));
   return Number(clamped.toFixed(2));
 };
 
@@ -58,15 +87,22 @@ export const snapRate = (value: number): number => {
  * `Slider` draws its tick marks natively when given a `step` (a sibling app's
  * Text Size slider shows them) — but at 0.75…1.25 by 0.05 the span is not a whole number
  * of steps in floating point (0.5 / 0.05 is 9.999…), and this slider drew
- * none. Index 0…`RATE_LAST_STOP` by 1 is exact; the rate is derived from it.
+ * none. Index 0…`lastStop` by 1 is exact; the rate is derived from it.
  */
-export const RATE_LAST_STOP = Math.round((RATE_MAX - RATE_MIN) / RATE_STEP);
+export const lastStopOf = (range: RateRange): number =>
+  Math.round((range.max - range.min) / RATE_STEP);
 
-export const rateToStop = (rate: number): number =>
-  Math.round((rate - RATE_MIN) / RATE_STEP);
+export const RATE_LAST_STOP = lastStopOf(BASE_RATE_RANGE);
 
-export const stopToRate = (stop: number): number =>
-  snapRate(RATE_MIN + Math.round(stop) * RATE_STEP);
+export const rateToStop = (
+  rate: number,
+  range: RateRange = BASE_RATE_RANGE,
+): number => Math.round((rate - range.min) / RATE_STEP);
+
+export const stopToRate = (
+  stop: number,
+  range: RateRange = BASE_RATE_RANGE,
+): number => snapRate(range.min + Math.round(stop) * RATE_STEP, range);
 
 /** Playback-rate label, e.g. `1.25×` in English, `1,25×` in Spanish.
  *

@@ -909,6 +909,17 @@ at.
 reading the label. That is also what rules out the literal 0.75–1.75 — it puts
 1× at a quarter of the travel.
 
+**THE PLATINUM GIVES THE OLD RANGE BACK** (Juan, 2026-12-08). Earning every
+trophy widens the slider to **0.5×–1.5×** at the same 0.05 step — 21 stops, 1×
+still the exact midpoint — on iOS and the web alike, from one file:
+`lib/speedReward.ts` reads `awarded.platinum` off the trophy store, so the
+reward follows the account across a reinstall and leaves with it at sign-out.
+0.5–1.5 rather than 0.25–1.75 because it is the range the phase vocoder was
+signed off on by ear; nothing has listened to it further out. A FRESH platinum
+says so once, after its banner (`usePlatinumRewardNotice`: an `app`-scoped
+snackbar on iOS, `showToast` on the web), and the platinum's description names
+the reward up front. Auto DJ keeps its own 0.75–1.25 and is untouched.
+
 **THE THREE CONSTANTS NOW LIVE IN `lib/player.ts`, BESIDE `rateLabel`**, because
 both twins stated their own copy of all three (and Android a fourth, the Compose
 `steps` derivation) — the exact drift `rateLabel` had already moved there to
@@ -1454,7 +1465,7 @@ headroom trim + 5 biquad EQ bands + the Next Room wall
 (`src/lib/audioEngine.ts`,
 `src/lib/eqResponse.ts`,
 `src/components/player/AudioEngine.tsx`, shaper settings in
-`src/store/shaper.ts`) — with playback speed 0.75–1.25× in twentieths
+`src/store/shaper.ts`) — with playback speed 0.75–1.25× in twentieths, 0.5–1.5× with the platinum
 (`RATE_MIN` / `RATE_MAX` / `RATE_STEP` in `src/lib/player.ts`), keep-pitch (ON by default,
 over a patched stretcher — see the stretcher note above), clips (personal
 replay bookmarks), and background playback via the plugin's media foreground

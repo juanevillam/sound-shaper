@@ -52,12 +52,8 @@ import {
   type EffectLevel,
 } from '@/lib/audioEngine';
 import { AUTO_DJ_MODES, isAutoDjMode, type DjFocus } from '@/lib/autoDj/plan';
-import {
-  RATE_LAST_STOP,
-  rateLabel,
-  rateToStop,
-  stopToRate,
-} from '@/lib/player';
+import { lastStopOf, rateLabel, rateToStop, stopToRate } from '@/lib/player';
+import { useRateRange } from '@/lib/speedReward';
 import { track } from '@/services/firebase/analytics';
 import { autoDjModeLabel, useAutoDjStore } from '@/store/autoDj';
 import { usePlayerStore } from '@/store/player';
@@ -273,6 +269,8 @@ function ShaperSheetScreen() {
   const playing = usePlayerStore(s => s.playing);
   const rate = usePlayerStore(s => s.rate);
   const setRate = usePlayerStore(s => s.setRate);
+  // 0.75–1.25×, or 0.5–1.5× once the platinum is earned (`speedReward`).
+  const rateRange = useRateRange();
   const keepPitch = usePlayerStore(s => s.keepPitch);
   const setKeepPitch = usePlayerStore(s => s.setKeepPitch);
 
@@ -506,12 +504,14 @@ function ShaperSheetScreen() {
               accessibilityValue(rateLabel(rate, locale)),
             ]}
             // Stops, not rates — the only way SwiftUI draws the ticks (see
-            // `RATE_LAST_STOP`).
-            value={rateToStop(rate)}
+            // `lastStopOf`).
+            value={rateToStop(rate, rateRange)}
             min={0}
-            max={RATE_LAST_STOP}
+            max={lastStopOf(rateRange)}
             step={1}
-            onValueChange={value => byHand(setRate)(stopToRate(value))}
+            onValueChange={value =>
+              byHand(setRate)(stopToRate(value, rateRange))
+            }
           />
         </Section>
 

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { PLATINUM_RATE_RANGE, rateLabel } from '@app/lib/player';
+import { usePlatinumRewardNotice } from '@app/lib/speedReward';
 import type { User } from 'firebase/auth';
 import { flushSync } from 'react-dom';
 
@@ -7,7 +9,7 @@ import { useAutoDjDirector } from '../autoDj';
 import type { Clip } from '../clips';
 import { UI_STATE_LAB, useUiStateLab, type LabScreen } from '../dev/uiStateLab';
 import { UiStateLabBar } from '../dev/UiStateLabBar';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 import { useAddTilePosition, useLibrary, type Sound } from '../library';
 import { resetPlayer, usePlayer } from '../player';
 import { leadPosition } from '../sounds';
@@ -39,6 +41,7 @@ import {
   type PickedSound,
 } from '../ui/SoundForm';
 import { showToast, Toast } from '../ui/Toast';
+
 import { TrophiesForm, TrophyBanner } from '../ui/Trophies';
 
 const DESK = '(min-width: 64rem)';
@@ -182,6 +185,16 @@ export function Home({ user }: { user: User }) {
   const library = useLibrary(user.uid);
   const addTilePosition = useAddTilePosition(user.uid);
   useTrophySystem(user.uid, library);
+  // The platinum's reward, said once after its banner — the app's own rule
+  // (`speedReward`): Playback Speed now reaches 0.5× and 1.5×.
+  usePlatinumRewardNotice(() =>
+    showToast(
+      t('trophies.speedReward', {
+        min: rateLabel(PLATINUM_RATE_RANGE.min, locale),
+        max: rateLabel(PLATINUM_RATE_RANGE.max, locale),
+      }),
+    ),
+  );
   const homeLab = useUiStateLab(s => (UI_STATE_LAB ? s.home : 'live'));
   const current = usePlayer(s => s.current);
   const playing = usePlayer(s => s.playing);
