@@ -3,12 +3,14 @@ import {
   ReCaptchaEnterpriseProvider,
 } from 'firebase/app-check';
 import {
+  connectFirestoreEmulator,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 
 import { app, auth } from './auth';
+import { EMULATOR_HOST, EMULATOR_PERSON } from './emulator';
 import { recaptchaSiteKey } from './firebaseConfig';
 
 export { app, auth };
@@ -27,10 +29,13 @@ if (import.meta.env.DEV)
   globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN =
     import.meta.env.VITE_APPCHECK_DEBUG_TOKEN || true;
 
-export const appCheck = initializeAppCheck(app, {
-  provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
-  isTokenAutoRefreshEnabled: true,
-});
+// The emulators check no App Check token, so none is asked for there.
+export const appCheck = EMULATOR_PERSON
+  ? null
+  : initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
 
 // The app keeps Firestore's cache on disk too, so a library opens at once.
 export const db = initializeFirestore(app, {
@@ -38,3 +43,5 @@ export const db = initializeFirestore(app, {
     tabManager: persistentMultipleTabManager(),
   }),
 });
+
+if (EMULATOR_PERSON) connectFirestoreEmulator(db, EMULATOR_HOST, 8080);

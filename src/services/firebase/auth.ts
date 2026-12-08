@@ -10,6 +10,10 @@ import { GoogleSignin } from '@react-native-google-signin/google-signin';
 
 import { pushTrophyCounters } from '@/lib/trophyCounters';
 import { reported } from '@/services/firebase/crashlytics';
+import {
+  EMULATOR_PERSON,
+  emulatorGoogleIdToken,
+} from '@/services/firebase/emulator';
 
 // The Firebase project's Web OAuth client (the `client_type: 3` entry in
 // google-services.json / the Web client auto-created when Google sign-in was
@@ -54,6 +58,14 @@ export const configureGoogleSignIn = () => {
 export const signInWithGoogle = reported(
   'auth.signInWithGoogle',
   async (): Promise<FirebaseAuthTypes.UserCredential | null> => {
+    // Against the local emulators there is no Google at all: the seeded test
+    // person signs in from a fake token (`services/firebase/emulator`).
+    if (EMULATOR_PERSON)
+      return signInWithCredential(
+        getAuth(),
+        GoogleAuthProvider.credential(emulatorGoogleIdToken(EMULATOR_PERSON)),
+      );
+
     const response = await GoogleSignin.signIn();
 
     if (response.type !== 'success') return null;

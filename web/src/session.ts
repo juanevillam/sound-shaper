@@ -4,12 +4,14 @@ import { USERS_COLLECTION } from '@app/services/firebase/collections';
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithPopup,
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth';
 
 import { auth } from './auth';
+import { EMULATOR_PERSON, emulatorGoogleIdToken } from './emulator';
 
 const SIGNED_IN_HINT_KEY = 'soundshaper.signedIn';
 
@@ -104,7 +106,13 @@ export const useSession = (): Session => {
  */
 export const signInWithGoogle = async (): Promise<boolean> => {
   try {
-    await signInWithPopup(auth, new GoogleAuthProvider());
+    // Against the local emulators: the seeded test person, no Google popup.
+    if (EMULATOR_PERSON)
+      await signInWithCredential(
+        auth,
+        GoogleAuthProvider.credential(emulatorGoogleIdToken(EMULATOR_PERSON)),
+      );
+    else await signInWithPopup(auth, new GoogleAuthProvider());
     writeSignedInHint(true);
 
     return true;

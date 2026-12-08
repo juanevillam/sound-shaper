@@ -58,3 +58,6 @@ yarn-error.*
 media-worker/.wrangler/
 media-worker/node_modules/
 media-worker/.dev.vars
+
+# Local Firebase emulator test sounds (`scripts/emulator.mjs`)
+.emulator/

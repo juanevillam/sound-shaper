@@ -46,6 +46,17 @@
   The rest of the device workflow is
   [`docs/ios-dev-workflow.md`](docs/ios-dev-workflow.md).
 
+- **Checking a signed-in flow without a real account** (2026-12-08): run
+  `node scripts/emulator.mjs` (needs Java and `firebase-tools`). It starts the
+  Auth and Firestore emulators, serves generated test tones, and seeds two
+  people: `platinum` (every trophy) and `almost` (all but First Shape, so
+  shaping a sound earns the platinum). Point a dev build at one with
+  `EXPO_PUBLIC_FIREBASE_EMULATOR=almost npx expo start --dev-client --clear`
+  (iOS) or `VITE_FIREBASE_EMULATOR=almost` in `web/.env.local`, then press
+  Continue with Google: it signs in from a fake token, with no Google account.
+  Both switches are dev-only and read once at launch. Uploading a new sound
+  does not work there, because the media Worker checks real tokens. The
+  script's header has the details.
 - **What is left before the store** is [`docs/release.md`](docs/release.md).
 - **The five audits** are in `.claude/commands/`; their order and reasoning
   are [`docs/audit-playbook.md`](docs/audit-playbook.md).

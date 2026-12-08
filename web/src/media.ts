@@ -40,10 +40,12 @@ const callBackend = async <T>(name: string, data: unknown = {}): Promise<T> => {
 
   const [token, check] = await Promise.all([
     user.getIdToken(),
-    getToken(appCheck).then(
-      result => result.token,
-      () => null,
-    ),
+    appCheck
+      ? getToken(appCheck).then(
+          result => result.token,
+          () => null,
+        )
+      : null,
   ]);
   const response = await fetch(`${FUNCTIONS_BASE}/${name}`, {
     method: 'POST',

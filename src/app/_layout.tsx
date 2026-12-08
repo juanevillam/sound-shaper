@@ -24,6 +24,9 @@ import { useI18n } from '@/i18n';
 import { trackScreen } from '@/services/firebase/analytics';
 // Imported for its side effect: App Check activates before the first
 // Firestore call, so every request from here on can carry a token.
+// Before anything touches Firebase: a dev build may point it at the local
+// emulators (`services/firebase/emulator`).
+import '@/services/firebase/emulator';
 import '@/services/firebase/appCheck';
 import { recordError } from '@/services/firebase/crashlytics';
 import { useAuthStore } from '@/store/auth';
