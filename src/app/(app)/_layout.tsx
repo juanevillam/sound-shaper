@@ -69,10 +69,12 @@ function AuthenticatedSubscriptions() {
   const { showSnackbar } = useSnackbar();
   usePlatinumRewardNotice(() =>
     showSnackbar(
-      t('trophies.speedReward', {
-        min: rateLabel(PLATINUM_RATE_RANGE.min, locale),
-        max: rateLabel(PLATINUM_RATE_RANGE.max, locale),
-      }),
+      // The shared copy writes `{min}`, the web translator's syntax; i18n-js
+      // only fills `%{min}`, so it is resolved here, as `useTrophyContent`
+      // resolves `{count}`.
+      t('trophies.speedReward')
+        .replace('{min}', rateLabel(PLATINUM_RATE_RANGE.min, locale))
+        .replace('{max}', rateLabel(PLATINUM_RATE_RANGE.max, locale)),
       undefined,
       { scope: 'app' },
     ),
