@@ -4,11 +4,16 @@
  *
  *   node scripts/emulator.mjs
  *
- * Starts the Auth and Firestore emulators (`firebase-tools`, which needs
- * Java), serves a few generated test sounds over HTTP, and seeds:
+ *   node scripts/emulator.mjs ~/some/folder   (or EMULATOR_MUSIC_DIR=…)
  *
- *   platinum — four sounds and every trophy, so Playback Speed is 0.5–1.5×.
- *   almost   — the same sounds and every trophy but First Shape: shaping a
+ * Starts the Auth and Firestore emulators (`firebase-tools`, which needs
+ * Java) and serves a library over HTTP: every `.mp3` in `~/Downloads/Music`
+ * (or the folder given), with the title, artist, duration and cover art read
+ * from each file's own tags — the same things an upload reads. With no such
+ * folder it falls back to four generated test tones. It then seeds:
+ *
+ *   platinum — that library and every trophy, so Playback Speed is 0.5–1.5×.
+ *   almost   — the same library and every trophy but First Shape: shaping a
  *              sound earns it, the platinum follows, and its reward toast
  *              says the slider just widened.
  *
@@ -27,8 +32,15 @@
  * Ctrl-C stops everything.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import {
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -37,17 +49,21 @@ const PROJECT = 'sound-shaper';
 const AUTH = 'http://127.0.0.1:9099';
 const FIRESTORE = 'http://127.0.0.1:8080';
 const AUDIO_PORT = 9300;
-const AUDIO_DIR = join(ROOT, '.emulator', 'audio');
+const MEDIA_DIR = join(ROOT, '.emulator', 'media');
+const MUSIC_DIR =
+  process.argv[2] ??
+  process.env.EMULATOR_MUSIC_DIR ??
+  join(homedir(), 'Downloads', 'Music');
 
-// Four distinct test sounds, made once with ffmpeg: a chord and a pulse each,
-// so a speed change is audible on both pitch and tempo.
-const SOUNDS = [
-  { id: 'test-a', name: 'Test Tone A', artist: 'Emulator', hz: 220, bpm: 90 },
-  { id: 'test-b', name: 'Test Tone B', artist: 'Emulator', hz: 277, bpm: 100 },
-  { id: 'test-c', name: 'Test Tone C', artist: 'Emulator', hz: 330, bpm: 110 },
-  { id: 'test-d', name: 'Test Tone D', artist: 'Emulator', hz: 392, bpm: 120 },
+// Four distinct test sounds, made with ffmpeg when there is no music folder:
+// a chord and a pulse each, so a speed change is audible on pitch and tempo.
+const TONES = [
+  { name: 'Test Tone A', hz: 220, bpm: 90 },
+  { name: 'Test Tone B', hz: 277, bpm: 100 },
+  { name: 'Test Tone C', hz: 330, bpm: 110 },
+  { name: 'Test Tone D', hz: 392, bpm: 120 },
 ];
-const DURATION_S = 60;
+const TONE_S = 60;
 
 const PEOPLE = {
   platinum: { uid: 'test-platinum', name: 'Test Platinum', skip: [] },
@@ -67,33 +83,100 @@ const TROPHIES = [
   'platinum',
 ];
 
-const makeAudio = () => {
-  mkdirSync(AUDIO_DIR, { recursive: true });
-  for (const sound of SOUNDS) {
-    const file = join(AUDIO_DIR, `${sound.id}.mp3`);
-    if (existsSync(file)) continue;
-    const beat = 60 / sound.bpm;
-    const result = spawnSync(
-      'ffmpeg',
-      [
+const run = (command, args) => {
+  const result = spawnSync(command, args, { encoding: 'utf8' });
+  if (result.status !== 0)
+    throw new Error(`${command} failed: ${result.stderr || result.error}`);
+  return result.stdout;
+};
+
+/**
+ * One entry per sound: `files` maps the served name (a plain id, so the URL
+ * never carries a title's spaces or accents) to the file on disk.
+ */
+const files = new Map();
+
+const fromFolder = folder =>
+  readdirSync(folder)
+    .filter(name => name.toLowerCase().endsWith('.mp3'))
+    .sort((a, b) => a.localeCompare(b))
+    .map((fileName, index) => {
+      const id = `sound-${String(index + 1).padStart(2, '0')}`;
+      const path = join(folder, fileName);
+      const probe = JSON.parse(
+        run('ffprobe', [
+          '-v',
+          'error',
+          '-show_entries',
+          'format=duration:format_tags=title,artist:stream=codec_type',
+          '-of',
+          'json',
+          path,
+        ]),
+      );
+      const tags = probe.format?.tags ?? {};
+      files.set(`${id}.mp3`, path);
+      let art = false;
+      if (probe.streams?.some(stream => stream.codec_type === 'video')) {
+        const cover = join(MEDIA_DIR, `${id}.jpg`);
+        if (!existsSync(cover))
+          run('ffmpeg', [
+            '-loglevel',
+            'error',
+            '-y',
+            '-i',
+            path,
+            '-an',
+            '-frames:v',
+            '1',
+            cover,
+          ]);
+        files.set(`${id}.jpg`, cover);
+        art = true;
+      }
+      return {
+        id,
+        name: tags.title || fileName.replace(/\.mp3$/i, ''),
+        artist: tags.artist || '',
+        durationMs: Math.round(Number(probe.format?.duration ?? 0) * 1000),
+        art,
+      };
+    });
+
+const tones = () =>
+  TONES.map((tone, index) => {
+    const id = `tone-${index + 1}`;
+    const file = join(MEDIA_DIR, `${id}.mp3`);
+    if (!existsSync(file)) {
+      const beat = 60 / tone.bpm;
+      run('ffmpeg', [
         '-loglevel',
         'error',
         '-y',
         '-f',
         'lavfi',
         '-i',
-        `aevalsrc='0.25*sin(2*PI*${sound.hz}*t)+0.15*sin(2*PI*${sound.hz * 1.25}*t)+0.12*sin(2*PI*${sound.hz * 1.5}*t)*lt(mod(t,${beat}),${beat / 4})':s=44100:d=${DURATION_S}`,
+        `aevalsrc='0.25*sin(2*PI*${tone.hz}*t)+0.15*sin(2*PI*${tone.hz * 1.25}*t)+0.12*sin(2*PI*${tone.hz * 1.5}*t)*lt(mod(t,${beat}),${beat / 4})':s=44100:d=${TONE_S}`,
         '-ac',
         '2',
         '-b:a',
         '128k',
         file,
-      ],
-      { stdio: 'inherit' },
-    );
-    if (result.status !== 0) throw new Error(`ffmpeg failed for ${sound.id}`);
-  }
-};
+      ]);
+    }
+    files.set(`${id}.mp3`, file);
+    return {
+      id,
+      name: tone.name,
+      artist: 'Emulator',
+      durationMs: TONE_S * 1000,
+      art: false,
+    };
+  });
+
+mkdirSync(MEDIA_DIR, { recursive: true });
+const SOUNDS = existsSync(MUSIC_DIR) ? fromFolder(MUSIC_DIR) : tones();
+if (SOUNDS.length === 0) throw new Error(`no .mp3 files in ${MUSIC_DIR}`);
 
 // Range requests included: both the web's <audio> and the app's decoder seek.
 const serveAudio = () =>
@@ -105,13 +188,14 @@ const serveAudio = () =>
       'Content-Length, Content-Range',
     );
     if (req.method === 'OPTIONS') return res.writeHead(204).end();
-    const name = decodeURIComponent((req.url ?? '').split('?')[0]).slice(1);
-    const file = join(AUDIO_DIR, name);
-    if (!/^[\w-]+\.mp3$/.test(name) || !existsSync(file))
-      return res.writeHead(404).end();
+    const file = files.get((req.url ?? '').split('?')[0].slice(1));
+    if (!file) return res.writeHead(404).end();
     const size = statSync(file).size;
     const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader(
+      'Content-Type',
+      file.endsWith('.mp3') ? 'audio/mpeg' : 'image/jpeg',
+    );
     res.setHeader('Accept-Ranges', 'bytes');
     if (!range) {
       res.writeHead(200, { 'Content-Length': size });
@@ -212,11 +296,13 @@ const seed = async () => {
         name: sound.name,
         artist: sound.artist,
         album: '',
-        artUrl: '',
+        artUrl: sound.art
+          ? `http://localhost:${AUDIO_PORT}/${sound.id}.jpg`
+          : '',
         artPublicId: '',
         audioUrl: `http://localhost:${AUDIO_PORT}/${sound.id}.mp3`,
         audioPublicId: '',
-        durationMs: DURATION_S * 1000,
+        durationMs: sound.durationMs,
         position: index + 1,
         releaseYear: null,
         createdAt: new Date(now - index * 60_000),
@@ -228,7 +314,6 @@ const seed = async () => {
   }
 };
 
-makeAudio();
 const audioServer = serveAudio();
 const emulators = spawn(
   'firebase',
@@ -252,5 +337,6 @@ await waitFor(`${FIRESTORE}/`);
 await seed();
 console.log(
   `\nSeeded: platinum (every trophy) and almost (all but First Shape), ` +
-    `${SOUNDS.length} sounds each, audio on :${AUDIO_PORT}. Ready.\n`,
+    `${SOUNDS.length} sounds each from ${existsSync(MUSIC_DIR) ? MUSIC_DIR : 'generated tones'}, ` +
+    `served on :${AUDIO_PORT}. Ready.\n`,
 );

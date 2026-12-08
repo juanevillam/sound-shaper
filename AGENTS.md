@@ -48,8 +48,10 @@
 
 - **Checking a signed-in flow without a real account** (2026-12-08): run
   `node scripts/emulator.mjs` (needs Java and `firebase-tools`). It starts the
-  Auth and Firestore emulators, serves generated test tones, and seeds two
-  people: `platinum` (every trophy) and `almost` (all but First Shape, so
+  Auth and Firestore emulators, serves every `.mp3` in `~/Downloads/Music` (or
+  a folder passed as its argument) with the title, artist, length and cover
+  read from each file's tags — generated test tones if there is no such
+  folder — and seeds two people with that library: `platinum` (every trophy) and `almost` (all but First Shape, so
   shaping a sound earns the platinum). Point a dev build at one with
   `EXPO_PUBLIC_FIREBASE_EMULATOR=almost npx expo start --dev-client --clear`
   (iOS) or `VITE_FIREBASE_EMULATOR=almost` in `web/.env.local`, then press
