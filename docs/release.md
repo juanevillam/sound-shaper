@@ -299,6 +299,12 @@ EAS-remote-managed — never edit them.
   the `.ipa`, checks it is an App Store build of this app for Grostify, and
   opens it in Apple's Transporter, where Deliver is pressed by hand. Never
   send one build both ways — Apple rejects a repeated build number.
+- **Xcode 27 SDK by April 2027.** Build 24's upload (2026-12-09) warned
+  (ITMS 90725) that it was built with the iOS 26.5 SDK, and from April 2027
+  App Store Connect accepts only iOS 27 SDK builds. `eas.json` pins no
+  `image`, so EAS uses SDK 57's default (Xcode 26.x). Before then, move to the
+  Expo SDK whose default image is Xcode 27, or set the production profile's
+  `ios.image` to an Xcode 27 image, and check a build on device.
 - **TestFlight before review.** Either route lands the build in TestFlight
   after Apple's processing (10–30 min). Install it from the TestFlight app as
   an internal tester, check it on the iPhone, and only then pick it in the
