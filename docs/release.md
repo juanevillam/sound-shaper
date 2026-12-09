@@ -18,7 +18,7 @@ Apple Developer membership (team `PHLR7X3FGN`).
 | 2h   | account deletion end to end, Apple and Google providers              | ✅ Apple 2026-10-16; Google 2026-10-17 (Release build, see below)                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 2i   | console hardening before the repo is public                          | ✅ 2026-10-17 for iOS; the Android key waits for the first Android build                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 3    | the engineering quality audit                                        | ✅ 2026-10-17 — all five audits, fixes landed (below)                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 4    | submit                                                               | ✅ 1.0.0 live 2026-10-30; ✅ 1.0.1 (build 6, tag `v1.0.1`) live 2026-11-02; ✅ 1.1.0 approved 2026-11-06; ✅ 1.1.2 (build 8, tag `v1.1.2`) approved 2026-11-07; ✅ 1.1.3 (build 9, tag `v1.1.3`) approved 2026-11-10; ✅ 1.1.4 (tag `v1.1.4`, web live 2026-11-14); ✅ 1.1.5 (tag `v1.1.5`, web live 2026-11-16; iOS ready for next build); ✅ 1.1.6 (build 17, Release `v1.1.6` made 2026-12-09); ✅ 1.1.7 (build 24, tag `v1.1.7`, web live 2026-12-09, one `App Store · Web` Release) |
+| 4    | submit                                                               | ✅ 1.0.0 live 2026-10-30; ✅ 1.0.1 (build 6, tag `v1.0.1`) live 2026-11-02; ✅ 1.1.0 approved 2026-11-06; ✅ 1.1.2 (build 8, tag `v1.1.2`) approved 2026-11-07; ✅ 1.1.3 (build 9, tag `v1.1.3`) approved 2026-11-10; ✅ 1.1.4 (tag `v1.1.4`, web live 2026-11-14); ✅ 1.1.5 (tag `v1.1.5`, web live 2026-11-16; iOS ready for next build); ✅ 1.1.6 (build 17, Release `v1.1.6` made 2026-12-09); ✅ 1.1.7 (build 26, tag `v1.1.7`, web live 2026-12-09, one `App Store · Web` Release) |
 
 **1.0.0 is LIVE on the App Store (approved and released 2026-10-30):**
 https://apps.apple.com/app/id6823850995. **1.0.1 is LIVE too (approved 2026-11-01, on the store 2026-11-02, GitHub
@@ -32,7 +32,7 @@ the "1.0.1" section below.
 
 ## 1.1.7 — live on the web (2026-12-09)
 
-**Live on the web on 2026-12-09 (tag `v1.1.7`, one GitHub Release `v1.1.7`, `App Store · Web`); iOS build 24 finished on EAS the same day and goes to App Store Connect with `eas submit`.**
+**Live on the web on 2026-12-09 (tag `v1.1.7`, one GitHub Release `v1.1.7`, `App Store · Web`); iOS build 26 (iOS 27.2 SDK) goes to App Store Connect through Transporter, after build 24 (iOS 26.5 SDK) was replaced.**
 
 What `1.1.7` brings: earning the platinum widens Playback Speed to 0.5×–1.5× on iOS and the web, announced once by a toast after the platinum's banner, and Home's first-load skeleton no longer draws under the large title when the app reopens signed in after a reinstall.
 
@@ -299,12 +299,13 @@ EAS-remote-managed — never edit them.
   the `.ipa`, checks it is an App Store build of this app for Grostify, and
   opens it in Apple's Transporter, where Deliver is pressed by hand. Never
   send one build both ways — Apple rejects a repeated build number.
-- **Xcode 27 SDK by April 2027.** Build 24's upload (2026-12-09) warned
-  (ITMS 90725) that it was built with the iOS 26.5 SDK, and from April 2027
-  App Store Connect accepts only iOS 27 SDK builds. `eas.json` pins no
-  `image`, so EAS uses SDK 57's default (Xcode 26.x). Before then, move to the
-  Expo SDK whose default image is Xcode 27, or set the production profile's
-  `ios.image` to an Xcode 27 image, and check a build on device.
+- **Production builds use the iOS 27 SDK** (2026-12-09). Build 24 came from
+  EAS's SDK 57 default (Xcode 26.6) and its upload warned (ITMS 90725) that
+  from April 2027 only iOS 27 SDK builds are accepted. `eas.json` now pins
+  `ios.image: macos-tahoe-26.6-xcode-27.2`, the Xcode the device builds use.
+  That needed the Expo SDK 57 patches: `expo-modules-jsi` 57.0.4 cannot build
+  its framework on Xcode 27 (build 25 failed there), 57.1.3 can. Moving to a
+  newer Xcode later means picking its image here and re-checking that phase.
 - **TestFlight before review.** Either route lands the build in TestFlight
   after Apple's processing (10–30 min). Install it from the TestFlight app as
   an internal tester, check it on the iPhone, and only then pick it in the
