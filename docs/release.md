@@ -290,6 +290,19 @@ One version line for both stores: `expo.version` in `app.json` (`1.0.0` for the
 first submission). The build number (iOS) and `versionCode` (Android) are
 EAS-remote-managed — never edit them.
 
+- **Getting the build to App Store Connect.** `eas submit --platform ios
+--profile production --id <buildId>` is the default (or
+  `eas build … --auto-submit`). A build queued without either never reaches
+  App Store Connect. **When EAS Submit stalls** (2026-12-09: two submissions
+  sat in the free queue for 1.5h with EAS reporting no incident), cancel it
+  on expo.dev and run `scripts/transporter-upload.sh [buildId]`: it downloads
+  the `.ipa`, checks it is an App Store build of this app for Grostify, and
+  opens it in Apple's Transporter, where Deliver is pressed by hand. Never
+  send one build both ways — Apple rejects a repeated build number.
+- **TestFlight before review.** Either route lands the build in TestFlight
+  after Apple's processing (10–30 min). Install it from the TestFlight app as
+  an internal tester, check it on the iPhone, and only then pick it in the
+  version's Build field and send it to review.
 - **A tag per version, at submit.** When a build goes to review (`eas submit`),
   tag the exact commit it was built from: `v1.0.0`. TestFlight and internal
   builds get no tag.
