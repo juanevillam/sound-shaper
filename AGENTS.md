@@ -28,6 +28,13 @@
 - **Run `npx husky` once after cloning on Juan's Mac**, for the same reason:
   `ignore-scripts` also skips `prepare`, so the pre-commit hook (gitleaks and
   lint-staged) is never installed and commits go through unchecked.
+- **Every push runs the CI gate first** (2026-12-09): `.husky/pre-push` runs
+  `scripts/verify.sh`, which mirrors `.github/workflows/ci.yml` — formatting,
+  lint, typecheck, unit tests, the web build, the Worker's typecheck and the
+  critical `npm audit` (~20s). A push touching only Markdown runs the quick
+  pass (formatting + audit, ~5s), because a NEW critical advisory turns CI red
+  with no code change at all. Change one, change the other. After a push,
+  still read the run: `gh run list -L 1 --workflow CI`.
 - **Signing.** iOS signs with Grostify LLC's team `PHLR7X3FGN`
   (`ios.appleTeamId`), the membership the app is published under. The App
   Group is `group.com.grostify.soundshaper` and the widget extension

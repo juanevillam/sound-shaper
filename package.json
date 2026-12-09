@@ -20,7 +20,8 @@
     "sync:website:check": "node ../scripts/sync-shaper-website.mjs --check",
     "check:website": "node ../scripts/sync-shaper-website.mjs --check",
     "postinstall": "node scripts/apply-patches.mjs",
-    "prepare": "husky"
+    "prepare": "husky",
+    "verify": "sh scripts/verify.sh"
   },
   "dependencies": {
     "@bacons/apple-targets": "5.0.0",
