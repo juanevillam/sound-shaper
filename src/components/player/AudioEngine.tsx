@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import {
   Audio,
+  AudioManager,
   useAudioTagContext,
   type AudioTagHandle,
 } from 'react-native-audio-api';
@@ -89,7 +90,67 @@ const usePinnedSource = (
   return pinned.current.uri;
 };
 
+/**
+ * WHAT IS PLAYING IS WHAT IS HEARD — the audio session's events, answered.
+ *
+ * The `<Audio>` element's play state is plain JS: only our own `play()` and
+ * `pause()` move it. So when a call, Siri or another app took the audio, the
+ * store went on saying "playing" over silence — the in-app glyph lied, the
+ * Lock Screen kept counting, and its play button did nothing because the
+ * store thought it was already playing (2026-12-14).
+ *
+ * - BEGAN: pause for real (`audioEngine.interrupted`) and remember whether
+ *   we were playing.
+ * - ENDED: resume only if we were, and only if the system says we may
+ *   (`shouldResume`). `activelyReclaimSession` adds an ENDED when another
+ *   app's audio goes quiet, which is the only signal there is when that app
+ *   never tells the system it has finished.
+ * - THE HEADPHONES CAME OUT: pause, as every iOS player does, so a song
+ *   meant for your ears never plays out of the speaker.
+ *
+ * Observing interruptions also stops the library restarting the engine by
+ * itself on ENDED, which it did whether or not anything should play.
+ */
+function useAudioSessionEvents() {
+  useEffect(() => {
+    let resumeOnEnd = false;
+    AudioManager.observeAudioInterruptions(true);
+    AudioManager.activelyReclaimSession(true);
+    audioEngine.onWakeFailed(() => usePlayerStore.getState().setPlaying(false));
+
+    const interruption = AudioManager.addSystemEventListener(
+      'interruption',
+      event => {
+        const store = usePlayerStore.getState();
+        if (event.type === 'began') {
+          if (store.playing) resumeOnEnd = true;
+          audioEngine.interrupted();
+          store.setPlaying(false);
+          return;
+        }
+        const resume = resumeOnEnd && event.shouldResume;
+        resumeOnEnd = false;
+        if (resume && store.current && !store.playing) store.toggle();
+      },
+    );
+    const route = AudioManager.addSystemEventListener('routeChange', event => {
+      if (event.reason !== 'OldDeviceUnavailable') return;
+      resumeOnEnd = false;
+      usePlayerStore.getState().pause();
+    });
+
+    return () => {
+      interruption.remove();
+      route.remove();
+      audioEngine.onWakeFailed(null);
+      AudioManager.activelyReclaimSession(false);
+      AudioManager.observeAudioInterruptions(false);
+    };
+  }, []);
+}
+
 export function AudioEngine() {
+  useAudioSessionEvents();
   const current = usePlayerStore(s => s.current);
   const loadNonce = usePlayerStore(s => s.loadNonce);
   const rate = usePlayerStore(s => s.rate);
@@ -120,7 +181,11 @@ export function AudioEngine() {
     // A repeat that crossed to this sound seeks to its clip here, before the
     // play below — see the store's `onLoaded`.
     usePlayerStore.getState().onLoaded();
-    if (usePlayerStore.getState().playing) tag.play();
+    // Through the engine, not the tag: the context may be asleep after a
+    // pause, and a play on a sleeping context is silent — see `sleepContext`.
+    // A sound parked paused lets the context sleep, as any pause does.
+    if (usePlayerStore.getState().playing) audioEngine.play();
+    else audioEngine.pause();
   }, []);
 
   const onEnded = useCallback(() => {

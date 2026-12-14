@@ -17,6 +17,7 @@ import {
   BASS_BOOST_LEVELS,
   BASS_FADE_SECONDS,
   BASS_REWIRE_GAP_MS,
+  bassDriveGain,
   ECHO_FADE_SECONDS,
   ECHO_REWIRE_GAP_MS,
   EQ_BANDS,
@@ -216,6 +217,73 @@ const rampGate = (target: number, seconds: number) => {
   gain.cancelScheduledValues(now);
   gain.setValueAtTime(gain.value, now);
   gain.linearRampToValueAtTime(target, now + seconds);
+};
+
+/**
+ * THE CONTEXT SLEEPS WHILE NOTHING PLAYS (2026-12-14). Pausing the element
+ * used to leave the AVAudioEngine running, rendering silence — so to iOS this
+ * app was PLAYING the whole time it sat paused: other apps' "is anything
+ * playing" checks said yes, and nothing ever told them our audio had ended.
+ * A second after a pause the context is suspended, which detaches the render
+ * node and stops the engine (`NativeAudioPlayer suspend` → `stopIfPossible`).
+ *
+ * IT IS ALSO THE ONLY WAY BACK FROM AN INTERRUPTION. When the system stops
+ * the engine for a call or another app, the native `AudioContext` still
+ * reports `running`, so `resume()` returns early and a play just advances a
+ * playhead over a stopped engine — the Lock Screen play that did nothing.
+ * A suspend followed by a resume goes through `startEngine`, which rebuilds
+ * an interrupted engine.
+ *
+ * Suspend and resume run in ONE queue: both are async on the native side,
+ * and a resume overtaking the suspend it follows would leave us asleep.
+ */
+const SLEEP_AFTER_PAUSE_MS = 1000;
+let contextAsleep = false;
+let sleepTimer: ReturnType<typeof setTimeout> | null = null;
+let contextQueue: Promise<unknown> = Promise.resolve();
+/** Bumped by every transport call, so a late wake cannot replay a stale play. */
+let transportGeneration = 0;
+let onWakeFailed: (() => void) | null = null;
+
+const cancelSleep = () => {
+  if (sleepTimer !== null) {
+    clearTimeout(sleepTimer);
+    sleepTimer = null;
+  }
+};
+
+const sleepContext = () => {
+  cancelSleep();
+  if (!context || contextAsleep) return;
+  contextAsleep = true;
+  const ctx = context;
+  contextQueue = contextQueue.then(() => ctx.suspend()).catch(() => {});
+};
+
+const scheduleSleep = () => {
+  cancelSleep();
+  sleepTimer = setTimeout(() => {
+    sleepTimer = null;
+    sleepContext();
+  }, SLEEP_AFTER_PAUSE_MS);
+};
+
+const wakeContext = (): Promise<boolean> => {
+  if (!context || !contextAsleep) return Promise.resolve(true);
+  const ctx = context;
+  const woke = contextQueue.then(
+    () =>
+      ctx.resume().then(
+        () => {
+          contextAsleep = false;
+          return true;
+        },
+        () => false,
+      ),
+    () => false,
+  );
+  contextQueue = woke;
+  return woke;
 };
 
 /** How long the NEXT graph fades in over — see `fadeInNextLoad`. */
@@ -445,7 +513,7 @@ const applyBass = (immediate: boolean, at: number): void => {
   if (!graph || !context) return;
   const level = settings.bass;
   const boost = level === 'off' ? 0 : BASS_BOOST_LEVELS[level].boostDb;
-  const drive = level === 'off' ? 1 : limiterDriveGain();
+  const drive = level === 'off' ? 1 : bassDriveGain(level);
 
   bassGeneration += 1;
   const generation = bassGeneration;
@@ -871,17 +939,37 @@ export const audioEngine = {
   // --- Transport (delegates to the streaming <Audio> handle) ---------------
   // A plain play or pause is INSTANT and puts the gate back to unity: every
   // other caller (a load, a seek, a clip's end) wants the sound exactly there.
+  //
+  // EVERY PLAY GOES THROUGH `wakeContext` FIRST — see `sleepContext`. While
+  // the context is awake that is synchronous, so a seek-then-play keeps its
+  // order; asleep, the play lands once the engine has restarted.
   play(): void {
     cancelSoftPause();
-    if (graph && context) {
-      graph.gate.gain.cancelScheduledValues(context.currentTime);
-      graph.gate.gain.setValueAtTime(1, context.currentTime);
+    cancelSleep();
+    transportGeneration += 1;
+    const generation = transportGeneration;
+    const start = () => {
+      if (generation !== transportGeneration) return;
+      if (graph && context) {
+        graph.gate.gain.cancelScheduledValues(context.currentTime);
+        graph.gate.gain.setValueAtTime(1, context.currentTime);
+      }
+      handle?.play();
+    };
+    if (!contextAsleep) {
+      start();
+      return;
     }
-    handle?.play();
+    void wakeContext().then(awake => {
+      if (awake) start();
+      else onWakeFailed?.();
+    });
   },
   pause(): void {
     cancelSoftPause();
+    transportGeneration += 1;
     handle?.pause();
+    scheduleSleep();
   },
   /**
    * The person's own pause: the sound fades out, THEN the element pauses —
@@ -889,8 +977,10 @@ export const audioEngine = {
    * is in rings out after it. A play inside the fade turns it back around.
    */
   softPause(): void {
+    transportGeneration += 1;
     if (!graph || !context) {
       handle?.pause();
+      scheduleSleep();
       return;
     }
     cancelSoftPause();
@@ -898,22 +988,68 @@ export const audioEngine = {
     softPauseTimer = setTimeout(() => {
       softPauseTimer = null;
       handle?.pause();
+      scheduleSleep();
     }, SOFT_TRANSPORT_SECONDS * 1000);
   },
   /** The person's own play: the element starts and the sound fades in. */
   softPlay(): void {
+    cancelSleep();
+    transportGeneration += 1;
+    const generation = transportGeneration;
     if (!graph || !context) {
-      handle?.play();
+      void wakeContext().then(awake => {
+        if (generation !== transportGeneration) return;
+        if (awake) handle?.play();
+        else onWakeFailed?.();
+      });
       return;
     }
-    const pausing = softPauseTimer !== null;
-    cancelSoftPause();
-    if (!pausing) {
+    // Still inside a fade-out: the element never paused and the context never
+    // slept, so the fade simply turns around.
+    if (softPauseTimer !== null) {
+      cancelSoftPause();
+      rampGate(1, SOFT_TRANSPORT_SECONDS);
+      return;
+    }
+    const start = () => {
+      if (generation !== transportGeneration || !graph || !context) return;
       graph.gate.gain.cancelScheduledValues(context.currentTime);
       graph.gate.gain.setValueAtTime(0, context.currentTime);
       handle?.play();
+      rampGate(1, SOFT_TRANSPORT_SECONDS);
+    };
+    if (!contextAsleep) {
+      start();
+      return;
     }
-    rampGate(1, SOFT_TRANSPORT_SECONDS);
+    void wakeContext().then(awake => {
+      if (awake) start();
+      else if (generation === transportGeneration) onWakeFailed?.();
+    });
+  },
+
+  /**
+   * ANOTHER APP TOOK THE AUDIO (a call, Siri, YouTube): the system has
+   * already stopped the engine underneath us. Pause the element so its state
+   * says what is heard, and put the context to sleep NOW — the native context
+   * still reports itself running, and only a real suspend makes the next
+   * resume restart the engine (see `sleepContext`).
+   */
+  interrupted(): void {
+    cancelSoftPause();
+    cancelSleep();
+    transportGeneration += 1;
+    handle?.pause();
+    if (graph && context) {
+      graph.gate.gain.cancelScheduledValues(context.currentTime);
+      graph.gate.gain.setValueAtTime(1, context.currentTime);
+    }
+    sleepContext();
+  },
+
+  /** What to do when a play could not wake the engine (the store's reset). */
+  onWakeFailed(callback: (() => void) | null): void {
+    onWakeFailed = callback;
   },
   seek(seconds: number): void {
     handle?.seekToTime(seconds);
