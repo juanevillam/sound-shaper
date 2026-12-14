@@ -5,23 +5,28 @@ import {
   type AudioNode,
   type AudioParam,
   type AudioTagHandle,
-  type AudioBuffer,
   type BiquadFilterNode,
   type ConvolverNode,
   type GainNode,
+  type WaveShaperNode,
 } from 'react-native-audio-api';
 
 import { headroomTrimDb } from './eqResponse';
 import {
-  ECHO_DELAY_SECONDS,
-  ECHO_LEVELS,
-  ECHO_TAIL_FLOOR,
+  BASS_BOOST_HZ,
+  BASS_BOOST_LEVELS,
+  BASS_FADE_SECONDS,
+  BASS_REWIRE_GAP_MS,
   ECHO_FADE_SECONDS,
   ECHO_REWIRE_GAP_MS,
   EQ_BANDS,
+  limiterDriveGain,
   NEXT_ROOM_LEVELS,
   NEXT_ROOM_SHELF_HZ,
   NEXT_ROOM_SWEEP_SECONDS,
+  softClipCurve,
+  spaceImpulse,
+  spaceTrimDb,
   type EffectLevel,
 } from './shapeDsp';
 
@@ -42,8 +47,14 @@ export {
 // `buildGraph` on load; this module holds the graph nodes and applies the
 // shaper settings (which live in the shaper store) to them live.
 //
-//   mediaSource → trim → band₀ … bandₙ → wall₀ wall₁ wall₂ → wallTrim
-//     → echo (convolver) → echoTrim → fade → destination
+//   mediaSource → trim → band₀ … bandₙ → bassShelf → bassDrive → [bassShaper]
+//     → wall₀ wall₁ wall₂ → wallTrim → [space (convolver)] → spaceTrim
+//     → [spaceLimiter] → fade → analyser → destination
+//
+// The bracketed nodes exist only while their effect is on: the bass boost's
+// soft clipper, the space's convolver (echo and reverb folded into one
+// response — see `spaceImpulse`) and the limiter that follows it while reverb
+// is on. Off is ABSENCE for all three — see `applySpace` for why.
 //
 // Band gains are in dB (Web Audio biquad `gain` is dB for peaking/shelf). The
 // trim is a linear gain converted from dB, and it is DERIVED, never chosen —
@@ -80,59 +91,44 @@ export {
 const RAMP_SECONDS = 0.012;
 
 /**
- * The echo as an impulse response: a unit spike, then decaying repeats.
- *
- * `normalize` MUST be off on the convolver that takes this. The W3C scaling
- * would divide the whole response by its own RMS, which would pull the DRY
- * spike off unity and make the effect quieter the longer its tail — the
- * opposite of the "spacing, not depth" rule above.
- */
-const createEchoImpulse = (
-  ctx: AudioContext,
-  feedback: number,
-): AudioBuffer => {
-  const rate = ctx.sampleRate;
-  const delay = ECHO_DELAY_SECONDS;
-
-  const taps: { offset: number; gain: number }[] = [{ offset: 0, gain: 1 }];
-  let gain = feedback;
-  let n = 1;
-  while (gain > ECHO_TAIL_FLOOR) {
-    taps.push({ offset: Math.round(delay * n * rate), gain });
-    gain *= feedback;
-    n += 1;
-  }
-
-  const length = taps[taps.length - 1].offset + 1;
-  const impulse = ctx.createBuffer(2, length, rate);
-  // The SAME taps in both channels: an echo is the same sound arriving late,
-  // not a new one. (Next Room's rejected reverb needed decorrelated noise for
-  // exactly the opposite reason — a room's tail is not one arrival.)
-  for (let channel = 0; channel < 2; channel += 1) {
-    const samples = new Float32Array(length);
-    for (const tap of taps) samples[tap.offset] = tap.gain;
-    impulse.copyToChannel(samples, channel);
-  }
-  return impulse;
-};
-
-/**
- * A fresh convolver for one level — never a reused one, see `applyEcho`.
+ * A fresh convolver holding the space's response — never a reused one, see
+ * `applySpace`.
  *
  * THE BUFFER IS SET HERE, BEFORE IT IS WIRED. A convolver with no response
  * has no partitions and no thread pool, and the native node does not check
  * before using them: it segfaults in `ThreadPool::wait()` on the audio IO
  * thread the moment anything plays (shipped 2026-09-17). `normalize` goes
- * off before the buffer — see `createEchoImpulse`.
+ * off before the buffer — see `spaceImpulse`.
  */
-const createEcho = (
+const createSpace = (
   ctx: AudioContext,
-  level: Exclude<EffectLevel, 'off'>,
-): ConvolverNode => {
-  const echo = ctx.createConvolver();
-  echo.normalize = false;
-  echo.buffer = createEchoImpulse(ctx, ECHO_LEVELS[level].feedback);
-  return echo;
+  echo: EffectLevel,
+  reverb: EffectLevel,
+): ConvolverNode | null => {
+  const channels = spaceImpulse(ctx.sampleRate, echo, reverb);
+  if (!channels) return null;
+  const impulse = ctx.createBuffer(2, channels[0].length, ctx.sampleRate);
+  // The two channels can differ in length by nothing — `spaceImpulse` builds
+  // both from the same taps and the same tail length.
+  impulse.copyToChannel(channels[0], 0);
+  impulse.copyToChannel(channels[1], 1);
+  const node = ctx.createConvolver();
+  node.normalize = false;
+  node.buffer = impulse;
+  return node;
+};
+
+/**
+ * A fresh soft clipper — the library sets a curve ONCE per node, so a node is
+ * built every time one is wired (see `softClipCurve`). 2× oversampled: the
+ * curve adds harmonics, and above the knee those would fold back down into
+ * the audible band at the base rate.
+ */
+const createLimiter = (ctx: AudioContext): WaveShaperNode => {
+  const node = ctx.createWaveShaper();
+  node.oversample = '2x';
+  node.curve = softClipCurve();
+  return node;
 };
 
 const flatGains = (): number[] => EQ_BANDS.map(() => 0);
@@ -142,13 +138,24 @@ type Graph = {
   mediaSource: AudioNode;
   trim: GainNode;
   bands: BiquadFilterNode[];
+  /** Bass Boost's shelf — 0 dB, an exact identity, while it is off. */
+  bassShelf: BiquadFilterNode;
+  /** The limiter's 1/D drive while the boost is on; unity while off. */
+  bassDrive: GainNode;
+  /** Null while the boost is off — the clipper exists only while wired. */
+  bassShaper: WaveShaperNode | null;
+  /** The level the clipper is WIRED for — see `applyBass`. */
+  bassLevel: EffectLevel;
   /** The wall — three high shelves, all at 0 dB while Next Room is off. */
   walls: BiquadFilterNode[];
   /** The wall's own headroom, unity while it is off. */
   wallTrim: GainNode;
-  /** Null while Echo is off — a convolver exists only while it is wired. */
-  echo: ConvolverNode | null;
-  echoTrim: GainNode;
+  /** Null while Echo and Reverb are both off — see `applySpace`. */
+  space: ConvolverNode | null;
+  /** The space's trim — and the limiter's 1/D drive while reverb is on. */
+  spaceTrim: GainNode;
+  /** Null unless reverb is on — the held-tone limiter (`REVERB_LEVELS`). */
+  spaceLimiter: WaveShaperNode | null;
   /** Unity, except while a load fades in — see `fadeInNextLoad`. */
   fade: GainNode;
   /**
@@ -158,19 +165,23 @@ type Graph = {
    */
   analyser: AnalyserNode;
   /**
-   * The level the convolver is WIRED FOR — connected and holding that level's
-   * impulse when not 'off', absent from the chain when 'off'. See `applyEcho`.
+   * The echo and reverb levels the space is WIRED FOR — connected and holding
+   * that pair's response, or absent when both are 'off'. See `applySpace`.
    */
-  echoLevel: EffectLevel;
+  spaceKey: string;
 };
 
 let context: AudioContext | null = null;
 let handle: AudioTagHandle | null = null;
 let graph: Graph | null = null;
 
-/** Guards the deferred convolver rewire — see `applyEcho`. */
-let echoRewireTimer: ReturnType<typeof setTimeout> | null = null;
-let echoGeneration = 0;
+/** Guards the deferred convolver rewire — see `applySpace`. */
+let spaceRewireTimer: ReturnType<typeof setTimeout> | null = null;
+let spaceGeneration = 0;
+
+/** Guards the deferred clipper rewire — see `applyBass`. */
+let bassRewireTimer: ReturnType<typeof setTimeout> | null = null;
+let bassGeneration = 0;
 
 /** How long the NEXT graph fades in over — see `fadeInNextLoad`. */
 let pendingFadeS = 0;
@@ -182,8 +193,27 @@ let fadeUntil = 0;
 
 // The last-applied settings, so a freshly-built graph (new sound) inherits the
 // current shaping instead of resetting to flat.
-const settings: { gains: number[]; nextRoom: EffectLevel; echo: EffectLevel } =
-  { gains: flatGains(), nextRoom: 'off', echo: 'off' };
+const settings: {
+  gains: number[];
+  nextRoom: EffectLevel;
+  echo: EffectLevel;
+  reverb: EffectLevel;
+  bass: EffectLevel;
+} = {
+  gains: flatGains(),
+  nextRoom: 'off',
+  echo: 'off',
+  reverb: 'off',
+  bass: 'off',
+};
+
+const spaceKeyOf = (echo: EffectLevel, reverb: EffectLevel): string =>
+  `${echo}|${reverb}`;
+
+/** The space's trim gain, with the limiter's 1/D folded in while it is wired. */
+const spaceGainFor = (echo: EffectLevel, reverb: EffectLevel): number =>
+  dbToLinear(spaceTrimDb(echo, reverb)) *
+  (reverb === 'off' ? 1 : limiterDriveGain());
 
 /**
  * A fresh graph starts at its target outright; a live change slides there.
@@ -227,12 +257,14 @@ const pushSettings = (immediate: boolean): void => {
     );
   }
 
-  applyEcho(immediate, at);
+  applySpace(immediate, at);
+  applyBass(immediate, at);
   applyWall(immediate, at);
 };
 
 /**
- * Echo's transition, which CONNECTS AND DISCONNECTS the convolver.
+ * The SPACE's transition (echo + reverb), which CONNECTS AND DISCONNECTS the
+ * convolver — and, while reverb is on, the limiter after it.
  *
  * IT USED TO STAY IN THE CHAIN AT ALL TIMES, holding a unit spike so it
  * convolved to a passthrough. That was tidy and it was the wrong trade:
@@ -245,8 +277,9 @@ const pushSettings = (immediate: boolean): void => {
  * Juan heard as the app being "disrupted" by a notification or the power-off
  * sound (2026-09-20).
  *
- * Off now means ABSENT, not neutral: `wallTrim → echoTrim` with no convolver
- * anywhere in the graph.
+ * Off now means ABSENT, not neutral: `wallTrim → spaceTrim` with no convolver
+ * anywhere in the graph. Reverb shares the node rather than adding a second
+ * one, so turning it on never puts a second `wait()` on the render thread.
  *
  * THE REWIRE HAPPENS UNDER A MUTE, because a connect/disconnect is not
  * click-free and the graph manager applies it on its own schedule rather than
@@ -254,83 +287,198 @@ const pushSettings = (immediate: boolean): void => {
  * after the ramp has landed, and the gain comes back — the same guarded-token
  * pattern `applyWall` uses, so a change reversed mid-transition is safe.
  *
- * A LEVEL-TO-LEVEL MOVE IS A REWIRE TOO, not a gain ramp: the level is the
- * impulse response's own tap gains, so changing it means a new buffer. It
+ * A LEVEL-TO-LEVEL MOVE IS A REWIRE TOO, not a gain ramp: the levels are the
+ * impulse response itself, so changing either means a new buffer. It
  * takes the same mute, and swaps in a NEW convolver.
  *
  * A CONVOLVER IS NEVER RECONNECTED ONCE IT HAS BEEN DISCONNECTED. Losing its
  * last input sets `ConvolverNode::signalledToStop_` (0.13.2) so its tail can
  * ring out, and only `processNode` clears it — which an orphaned node never
  * runs. Reconnect that node and the stale flag counts down a few quanta and
- * calls `disable()`, which disables `echoTrim` with it, and the whole output
- * goes SILENT until a later rewire happens to re-enable `echoTrim`. That is
+ * calls `disable()`, which disables the trim after it, and the whole output
+ * goes SILENT until a later rewire happens to re-enable it. That is
  * the "echo kills the sound until I turn it off and on" bug (2026-10-02):
  * every second Off → On, and every level change while on, landed in it.
  * So each "on" and each level change builds a fresh convolver — `setBuffer`
  * rebuilt the partitions and thread pool every time anyway.
  */
-const applyEcho = (immediate: boolean, at: number): void => {
+const applySpace = (immediate: boolean, at: number): void => {
   if (!graph || !context) return;
-  const level = settings.echo;
-  const target = level === 'off' ? 1 : dbToLinear(ECHO_LEVELS[level].trimDb);
+  const { echo, reverb } = settings;
+  const key = spaceKeyOf(echo, reverb);
+  const target = spaceGainFor(echo, reverb);
 
-  echoGeneration += 1;
-  const generation = echoGeneration;
-  if (echoRewireTimer !== null) {
-    clearTimeout(echoRewireTimer);
-    echoRewireTimer = null;
+  spaceGeneration += 1;
+  const generation = spaceGeneration;
+  if (spaceRewireTimer !== null) {
+    clearTimeout(spaceRewireTimer);
+    spaceRewireTimer = null;
   }
 
+  const trimGain = graph.spaceTrim.gain;
   if (immediate) {
-    graph.echoTrim.gain.setValueAtTime(target, at);
+    trimGain.setValueAtTime(target, at);
     return;
   }
-  if (graph.echoLevel === level) {
+  if (graph.spaceKey === key) {
     // Nothing to rewire — this push was about some other setting.
-    graph.echoTrim.gain.cancelScheduledValues(at);
-    graph.echoTrim.gain.setValueAtTime(graph.echoTrim.gain.value, at);
-    graph.echoTrim.gain.linearRampToValueAtTime(target, at + ECHO_FADE_SECONDS);
+    trimGain.cancelScheduledValues(at);
+    trimGain.setValueAtTime(trimGain.value, at);
+    trimGain.linearRampToValueAtTime(target, at + ECHO_FADE_SECONDS);
     return;
   }
 
-  graph.echoTrim.gain.cancelScheduledValues(at);
-  graph.echoTrim.gain.setValueAtTime(graph.echoTrim.gain.value, at);
-  graph.echoTrim.gain.linearRampToValueAtTime(0, at + ECHO_FADE_SECONDS);
+  trimGain.cancelScheduledValues(at);
+  trimGain.setValueAtTime(trimGain.value, at);
+  trimGain.linearRampToValueAtTime(0, at + ECHO_FADE_SECONDS);
 
-  echoRewireTimer = setTimeout(
+  spaceRewireTimer = setTimeout(
     () => {
-      echoRewireTimer = null;
-      if (generation !== echoGeneration || !graph || !context) return;
+      spaceRewireTimer = null;
+      if (generation !== spaceGeneration || !graph || !context) return;
 
-      const { wallTrim, echo: oldEcho, echoTrim } = graph;
-      let echo: ConvolverNode | null = null;
+      const {
+        wallTrim,
+        space: oldSpace,
+        spaceTrim,
+        spaceLimiter: oldLimiter,
+        fade,
+      } = graph;
+      let space: ConvolverNode | null = null;
+      let limiter: WaveShaperNode | null = null;
       try {
-        if (oldEcho) {
-          wallTrim.disconnect(oldEcho);
-          oldEcho.disconnect(echoTrim);
+        if (oldSpace) {
+          wallTrim.disconnect(oldSpace);
+          oldSpace.disconnect(spaceTrim);
         } else {
-          wallTrim.disconnect(echoTrim);
+          wallTrim.disconnect(spaceTrim);
         }
-        if (level !== 'off') {
-          echo = createEcho(context, level);
-          wallTrim.connect(echo);
-          echo.connect(echoTrim);
+        if (oldLimiter) {
+          spaceTrim.disconnect(oldLimiter);
+          oldLimiter.disconnect(fade);
         } else {
-          wallTrim.connect(echoTrim);
+          spaceTrim.disconnect(fade);
+        }
+        space = createSpace(context, echo, reverb);
+        if (space) {
+          wallTrim.connect(space);
+          space.connect(spaceTrim);
+        } else {
+          wallTrim.connect(spaceTrim);
+        }
+        if (reverb !== 'off') {
+          limiter = createLimiter(context);
+          spaceTrim.connect(limiter);
+          limiter.connect(fade);
+        } else {
+          spaceTrim.connect(fade);
         }
       } catch {
         // The graph was torn down under us; the next build wires it correctly.
         return;
       }
-      graph.echo = echo;
-      graph.echoLevel = level;
+      graph.space = space;
+      graph.spaceLimiter = limiter;
+      graph.spaceKey = key;
 
       const now = context.currentTime;
-      echoTrim.gain.cancelScheduledValues(now);
-      echoTrim.gain.setValueAtTime(0, now);
-      echoTrim.gain.linearRampToValueAtTime(target, now + ECHO_FADE_SECONDS);
+      spaceTrim.gain.cancelScheduledValues(now);
+      spaceTrim.gain.setValueAtTime(0, now);
+      spaceTrim.gain.linearRampToValueAtTime(target, now + ECHO_FADE_SECONDS);
     },
     ECHO_FADE_SECONDS * 1000 + ECHO_REWIRE_GAP_MS,
+  );
+};
+
+/**
+ * BASS BOOST's transition. The shelf and the drive stand in the chain always
+ * (0 dB and unity are exact identities); the CLIPPER exists only while the
+ * boost is on, because a WaveShaper with no curve is the only bit-exact
+ * bypass the library offers and a curve can be set once per node.
+ *
+ * Off ↔ on is therefore a REWIRE under a mute — the drive taken to zero, the
+ * clipper added or removed and the shelf set while nothing is heard, the
+ * drive brought back — the same guarded-token shape as `applySpace`. The
+ * shelf moves UNDER the mute on purpose: a boost that arrived before its
+ * limiter would clip for the length of the fade.
+ *
+ * A LEVEL-TO-LEVEL MOVE IS ONLY THE SHELF, a 200 ms ramp, because the clipper's
+ * curve is the same at every level (`LIMITER_DOMAIN_DB`) and is already there
+ * to catch the new peaks.
+ */
+const applyBass = (immediate: boolean, at: number): void => {
+  if (!graph || !context) return;
+  const level = settings.bass;
+  const boost = level === 'off' ? 0 : BASS_BOOST_LEVELS[level].boostDb;
+  const drive = level === 'off' ? 1 : limiterDriveGain();
+
+  bassGeneration += 1;
+  const generation = bassGeneration;
+  if (bassRewireTimer !== null) {
+    clearTimeout(bassRewireTimer);
+    bassRewireTimer = null;
+  }
+
+  const shelf = graph.bassShelf.gain;
+  const driveGain = graph.bassDrive.gain;
+  if (immediate) {
+    shelf.setValueAtTime(boost, at);
+    driveGain.setValueAtTime(drive, at);
+    return;
+  }
+  const wiredOn = graph.bassLevel !== 'off';
+  const wantOn = level !== 'off';
+  if (wiredOn === wantOn) {
+    graph.bassLevel = level;
+    shelf.cancelScheduledValues(at);
+    shelf.setValueAtTime(shelf.value, at);
+    shelf.linearRampToValueAtTime(boost, at + NEXT_ROOM_SWEEP_SECONDS);
+    driveGain.cancelScheduledValues(at);
+    driveGain.setValueAtTime(driveGain.value, at);
+    driveGain.linearRampToValueAtTime(drive, at + BASS_FADE_SECONDS);
+    return;
+  }
+
+  driveGain.cancelScheduledValues(at);
+  driveGain.setValueAtTime(driveGain.value, at);
+  driveGain.linearRampToValueAtTime(0, at + BASS_FADE_SECONDS);
+
+  bassRewireTimer = setTimeout(
+    () => {
+      bassRewireTimer = null;
+      if (generation !== bassGeneration || !graph || !context) return;
+
+      const { bassDrive, bassShaper: oldShaper, walls } = graph;
+      const next = walls[0];
+      let shaper: WaveShaperNode | null = null;
+      try {
+        if (oldShaper) {
+          bassDrive.disconnect(oldShaper);
+          oldShaper.disconnect(next);
+        } else {
+          bassDrive.disconnect(next);
+        }
+        if (wantOn) {
+          shaper = createLimiter(context);
+          bassDrive.connect(shaper);
+          shaper.connect(next);
+        } else {
+          bassDrive.connect(next);
+        }
+      } catch {
+        return;
+      }
+      graph.bassShaper = shaper;
+      graph.bassLevel = level;
+
+      const now = context.currentTime;
+      graph.bassShelf.gain.cancelScheduledValues(now);
+      graph.bassShelf.gain.setValueAtTime(boost, now);
+      bassDrive.gain.cancelScheduledValues(now);
+      bassDrive.gain.setValueAtTime(0, now);
+      bassDrive.gain.linearRampToValueAtTime(drive, now + BASS_FADE_SECONDS);
+    },
+    BASS_FADE_SECONDS * 1000 + BASS_REWIRE_GAP_MS,
   );
 };
 
@@ -404,6 +552,16 @@ export const audioEngine = {
       return filter;
     });
 
+    // Bass Boost: a low shelf (0 dB while off — an exact identity, like the
+    // wall's) and the limiter's 1/D drive (unity while off). The clipper
+    // after them is wired only while the boost is on — see `applyBass`.
+    const bassShelf = ctx.createBiquadFilter();
+    bassShelf.type = 'lowshelf';
+    bassShelf.frequency.value = BASS_BOOST_HZ;
+    bassShelf.gain.value = 0;
+    const bassDrive = ctx.createGain();
+    let bassShaper: WaveShaperNode | null = null;
+
     // Next Room's wall, standing in the chain whether or not it is switched on:
     // three high shelves whose stacked cuts make the mass-law tilt, and whose
     // 0 dB state is an EXACT identity, so a graph with Next Room off is
@@ -425,13 +583,15 @@ export const audioEngine = {
     // The wall's headroom, unity while it is off — see `NEXT_ROOM_LEVELS`.
     const wallTrim = ctx.createGain();
 
-    // Echo. It sits AFTER the wall on purpose: the repeats are then repeats of
-    // what you actually hear, so switching Next Room on does not leave bright
-    // echoes of a muffled sound ringing over the top of it.
+    // The space — echo and reverb in one convolver. It sits AFTER the wall on
+    // purpose: the repeats and the room are then of what you actually hear, so
+    // switching Next Room on does not leave bright echoes of a muffled sound
+    // ringing over the top of it.
     //
-    // Only built while Echo is on — see `createEcho` and `applyEcho`.
-    let echo: ConvolverNode | null = null;
-    const echoTrim = ctx.createGain();
+    // Only built while either is on — see `createSpace` and `applySpace`.
+    let space: ConvolverNode | null = null;
+    let spaceLimiter: WaveShaperNode | null = null;
+    const spaceTrim = ctx.createGain();
 
     // THIS CHAIN IS STRICTLY SERIAL, AND IT HAS TO BE:
     // react-native-audio-api 0.13.2 CANNOT FAN A NODE OUT TO TWO CONSUMERS.
@@ -462,18 +622,28 @@ export const audioEngine = {
       node.connect(band);
       node = band;
     }
+    node.connect(bassShelf);
+    bassShelf.connect(bassDrive);
+    node = bassDrive;
+    // THE CLIPPER IS ONLY IN THE CHAIN WHEN THE BOOST IS ON — see `applyBass`.
+    if (settings.bass !== 'off') {
+      bassShaper = createLimiter(ctx);
+      node.connect(bassShaper);
+      node = bassShaper;
+    }
     for (const wall of walls) {
       node.connect(wall);
       node = wall;
     }
     node.connect(wallTrim);
-    // THE CONVOLVER IS ONLY IN THE CHAIN WHEN ECHO IS ON — see `applyEcho`.
-    if (settings.echo !== 'off') {
-      echo = createEcho(ctx, settings.echo);
-      wallTrim.connect(echo);
-      echo.connect(echoTrim);
+    // THE CONVOLVER IS ONLY IN THE CHAIN WHILE ECHO OR REVERB IS ON — see
+    // `applySpace`.
+    space = createSpace(ctx, settings.echo, settings.reverb);
+    if (space) {
+      wallTrim.connect(space);
+      space.connect(spaceTrim);
     } else {
-      wallTrim.connect(echoTrim);
+      wallTrim.connect(spaceTrim);
     }
     // The last gain node: unity, or a short fade-in when Auto DJ asked for one,
     // followed in series by the read-only post-DSP analyser tap.
@@ -483,7 +653,13 @@ export const audioEngine = {
     analyser.minDecibels = -84;
     analyser.maxDecibels = -10;
     analyser.smoothingTimeConstant = 0.72;
-    echoTrim.connect(fade);
+    if (settings.reverb !== 'off') {
+      spaceLimiter = createLimiter(ctx);
+      spaceTrim.connect(spaceLimiter);
+      spaceLimiter.connect(fade);
+    } else {
+      spaceTrim.connect(fade);
+    }
     fade.connect(analyser);
     analyser.connect(ctx.destination);
     if (pendingFadeS > 0) {
@@ -500,15 +676,20 @@ export const audioEngine = {
       mediaSource,
       trim,
       bands,
+      bassShelf,
+      bassDrive,
+      bassShaper,
+      bassLevel: settings.bass,
       walls,
       wallTrim,
-      echo,
-      echoTrim,
+      space,
+      spaceTrim,
+      spaceLimiter,
       fade,
       analyser,
-      // Seeded from the live setting, so a graph rebuilt mid-session (a new
-      // sound) keeps the echo the person already chose.
-      echoLevel: settings.echo,
+      // Seeded from the live settings, so a graph rebuilt mid-session (a new
+      // sound) keeps the echo and reverb the person already chose.
+      spaceKey: spaceKeyOf(settings.echo, settings.reverb),
     };
     pushSettings(true);
   },
@@ -525,20 +706,29 @@ export const audioEngine = {
   /** Drop the previous sound's nodes so reloads don't accumulate orphans. */
   teardownGraph(): void {
     if (!graph) return;
-    // A pending convolver rewire belongs to the graph that scheduled it.
-    if (echoRewireTimer !== null) {
-      clearTimeout(echoRewireTimer);
-      echoRewireTimer = null;
+    // A pending rewire belongs to the graph that scheduled it.
+    if (spaceRewireTimer !== null) {
+      clearTimeout(spaceRewireTimer);
+      spaceRewireTimer = null;
     }
-    echoGeneration += 1;
+    spaceGeneration += 1;
+    if (bassRewireTimer !== null) {
+      clearTimeout(bassRewireTimer);
+      bassRewireTimer = null;
+    }
+    bassGeneration += 1;
     try {
       graph.mediaSource.disconnect();
       graph.trim.disconnect();
       graph.bands.forEach(band => band.disconnect());
+      graph.bassShelf.disconnect();
+      graph.bassDrive.disconnect();
+      graph.bassShaper?.disconnect();
       graph.walls.forEach(wall => wall.disconnect());
       graph.wallTrim.disconnect();
-      graph.echo?.disconnect();
-      graph.echoTrim.disconnect();
+      graph.space?.disconnect();
+      graph.spaceTrim.disconnect();
+      graph.spaceLimiter?.disconnect();
       graph.fade.disconnect();
       graph.analyser.disconnect();
     } catch {
@@ -550,15 +740,23 @@ export const audioEngine = {
   /**
    * Push a full shape onto the live graph (preset / reset).
    *
-   * `nextRoom` is OPTIONAL and left alone when omitted, because the two are
-   * independent: picking an EQ preset must not walk you back out of the room.
-   * The reset path passes it explicitly, which is the case that matters — see
-   * the user-scoping note in `store/shaper.ts`.
+   * Every effect is OPTIONAL and left alone when omitted, because they are
+   * independent of the curve: picking an EQ preset must not walk you back out
+   * of the room. The reset path passes them explicitly, which is the case
+   * that matters — see the user-scoping note in `store/shaper.ts`.
    */
-  apply(gains: number[], nextRoom?: EffectLevel, echo?: EffectLevel): void {
+  apply(
+    gains: number[],
+    nextRoom?: EffectLevel,
+    echo?: EffectLevel,
+    reverb?: EffectLevel,
+    bass?: EffectLevel,
+  ): void {
     settings.gains = [...gains];
     if (nextRoom !== undefined) settings.nextRoom = nextRoom;
     if (echo !== undefined) settings.echo = echo;
+    if (reverb !== undefined) settings.reverb = reverb;
+    if (bass !== undefined) settings.bass = bass;
     pushSettings(false);
   },
 
@@ -576,6 +774,18 @@ export const audioEngine = {
   /** Echo's level — how loud the repeats are, 'off' removing the convolver. */
   setEcho(level: EffectLevel): void {
     settings.echo = level;
+    pushSettings(false);
+  },
+
+  /** Reverb's level — the room's size, sharing the echo's convolver. */
+  setReverb(level: EffectLevel): void {
+    settings.reverb = level;
+    pushSettings(false);
+  },
+
+  /** Bass Boost's level — the shelf, with the limiter wired while it is on. */
+  setBass(level: EffectLevel): void {
+    settings.bass = level;
     pushSettings(false);
   },
 

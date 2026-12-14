@@ -351,3 +351,282 @@ export const ECHO_TAIL_FLOOR = 0.03;
 // come back is the click this mute exists to prevent.
 export const ECHO_FADE_SECONDS = 0.08;
 export const ECHO_REWIRE_GAP_MS = 120;
+
+// ---------------------------------------------------------------------------
+// ECHO AND REVERB SHARE ONE IMPULSE RESPONSE — "the space".
+//
+// Both are a sound arriving again later, and both have to be a CONVOLVER
+// whose impulse carries the dry path, because this library cannot fan a node
+// out (see `buildGraph`). Two convolvers in series would block the render
+// thread twice per quantum (`threadPool_->wait()` — see `applyEcho`), so the
+// two are folded into ONE response instead: the echo's taps, each one a copy
+// of the reverb's response. Convolving with that is exactly echo-then-reverb
+// in series, at the cost of one node. With reverb off it is bit-for-bit the
+// echo impulse that shipped; with echo off it is the reverb's alone.
+// ---------------------------------------------------------------------------
+
+/** The echo's taps — a unit spike, then decaying repeats down to the floor. */
+export const echoTaps = (
+  sampleRate: number,
+  feedback: number,
+): { offset: number; gain: number }[] => {
+  const taps: { offset: number; gain: number }[] = [{ offset: 0, gain: 1 }];
+  let gain = feedback;
+  let n = 1;
+  while (gain > ECHO_TAIL_FLOOR) {
+    taps.push({
+      offset: Math.round(ECHO_DELAY_SECONDS * n * sampleRate),
+      gain,
+    });
+    gain *= feedback;
+    n += 1;
+  }
+  return taps;
+};
+
+// ---------------------------------------------------------------------------
+// REVERB — the room the "slowed + reverb" edits are made in (Juan, 2026-12-14).
+//
+// Next Room's notes record that a convolved room was built once and read as
+// "a heavy concert", because reverb is the cue that says LARGE. For Next Room
+// that was the wrong answer; for a slowed edit it is the whole point — the
+// genre IS a big, washed, late-night hall. So this is a deliberately large,
+// soft space, and the levels grade how much of it you hear.
+//
+// It is SYNTHESISED, not recorded: decaying noise, one per channel so the
+// tail is wide (a room's tail is many arrivals, not one — the opposite of the
+// echo, which repeats the same sound in both ears). Three things shape it,
+// each for a reason a plain exponential noise burst gets wrong:
+//
+//   · PRE-DELAY (20 ms) — the gap before the room answers. Without it the
+//     tail smears straight into the attack and the words go soft.
+//   · DAMPING — the high end dies faster than the body, as it does in any
+//     real hall (air and surfaces absorb the top first). A one-pole low-pass
+//     whose cutoff walks from 9 kHz down to 2 kHz across the tail. A bright
+//     tail that rings as long as the body reads as metallic.
+//   · LOW CUT (160 Hz) — the tail carries no sub bass. Reverberant bass is
+//     mud, and it is also where the overshoot would come from: a sustained
+//     kick summed with its own tail is the worst case for sample peak.
+//
+// THE NOISE IS SEEDED, so the room is the same room every time — and the same
+// room the headroom test measures.
+// ---------------------------------------------------------------------------
+
+export const REVERB_PREDELAY_SECONDS = 0.02;
+export const REVERB_DAMP_START_HZ = 9000;
+export const REVERB_DAMP_END_HZ = 2000;
+export const REVERB_LOW_CUT_HZ = 200;
+/** The tail stops at -48 dB — 0.8 of the RT60 — where nobody hears it end. */
+export const REVERB_TAIL_FRACTION = 0.8;
+const REVERB_ATTACK_SECONDS = 0.008;
+
+/**
+ * Each level is a ROOM SIZE (`rt60S`, the time to fall 60 dB), how much of it
+ * you hear (`wet`, the tail's energy relative to the dry sound's) and the
+ * headroom trim that pair needs. The trims are MEASURED by
+ * `test/unit/spaceHeadroom.test.ts` on broadband material normalised to
+ * 0 dBFS — pink, and the dense bass-boosted versions of it — and stack with
+ * Echo's (`spaceTrimDb`). Each is within half a dB of where it starts to clip.
+ *
+ * A HELD TONE IS THE LIMITER'S, NOT THE TRIM'S. A long random tail's spectrum
+ * has narrow peaks several dB above its average, so a steady chord or bass
+ * note that lands on one rings up far past what broadband material does
+ * (+9 dB untrimmed on a held pad, measured). Trimming for that would make
+ * every reverb ~5 dB quieter for a sound that holds one chord for seconds, so
+ * whenever reverb is on the soft clipper below (`softClipCurve`) follows the
+ * convolver and rounds that residual off under full scale. The test holds the
+ * tones to a stated 5 dB residual going in.
+ */
+export const REVERB_LEVELS: Record<
+  ActiveEffectLevel,
+  { rt60S: number; wet: number; trimDb: number }
+> = {
+  low: { rt60S: 1.6, wet: 0.45, trimDb: -3.5 },
+  medium: { rt60S: 2.4, wet: 0.65, trimDb: -4.5 },
+  high: { rt60S: 3.2, wet: 0.85, trimDb: -5.5 },
+};
+
+/** A small seeded generator — deterministic noise, so the room never moves. */
+const seededNoise = (seed: number) => {
+  let state = seed >>> 0 || 1;
+  return () => {
+    // xorshift32
+    state ^= state << 13;
+    state >>>= 0;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return (state / 0xffffffff) * 2 - 1;
+  };
+};
+
+/** One channel of the reverb's tail, energy-normalised to `wet`². */
+export const reverbTail = (
+  sampleRate: number,
+  level: ActiveEffectLevel,
+  channel: number,
+): Float32Array => {
+  const { rt60S, wet } = REVERB_LEVELS[level];
+  const length = Math.round(rt60S * REVERB_TAIL_FRACTION * sampleRate);
+  const tail = new Float32Array(length);
+  const noise = seededNoise(0x5eed + channel * 0x9e37);
+  const attack = REVERB_ATTACK_SECONDS * sampleRate;
+  const hpA = 1 / (1 + (2 * Math.PI * REVERB_LOW_CUT_HZ) / sampleRate);
+  const dampRatio = REVERB_DAMP_END_HZ / REVERB_DAMP_START_HZ;
+
+  let lp = 0;
+  let hp = 0;
+  let prev = 0;
+  let hp2 = 0;
+  let prev2 = 0;
+  let energy = 0;
+  for (let i = 0; i < length; i += 1) {
+    const t = i / sampleRate;
+    const progress = i / length;
+    const cutoff = REVERB_DAMP_START_HZ * Math.pow(dampRatio, progress);
+    const lpA = 1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate);
+    lp += lpA * (noise() - lp);
+    // Two one-pole high-passes: 12 dB/oct under the cut, so a held bass
+    // note does not build up in the tail.
+    hp = hpA * (hp + lp - prev);
+    prev = lp;
+    hp2 = hpA * (hp2 + hp - prev2);
+    prev2 = hp;
+    const envelope = Math.pow(10, (-3 * t) / rt60S) * Math.min(1, i / attack);
+    const sample = hp2 * envelope;
+    tail[i] = sample;
+    energy += sample * sample;
+  }
+  const scale = energy > 0 ? wet / Math.sqrt(energy) : 0;
+  for (let i = 0; i < length; i += 1) tail[i] *= scale;
+  return tail;
+};
+
+/**
+ * The space's impulse response, one array per channel — or `null` when both
+ * effects are off, which means NO convolver in the graph at all (see
+ * `applySpace` for why off is absence, not a neutral node).
+ *
+ * `normalize` MUST be off on the convolver that takes it: the W3C scaling
+ * divides the response by its own RMS, which would pull the dry spike off
+ * unity and make the effect quieter the longer its tail.
+ */
+export const spaceImpulse = (
+  sampleRate: number,
+  echo: EffectLevel,
+  reverb: EffectLevel,
+): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] | null => {
+  if (echo === 'off' && reverb === 'off') return null;
+  const taps =
+    echo === 'off'
+      ? [{ offset: 0, gain: 1 }]
+      : echoTaps(sampleRate, ECHO_LEVELS[echo].feedback);
+  const predelay = Math.round(REVERB_PREDELAY_SECONDS * sampleRate);
+
+  const channels = [0, 1].map(channel => {
+    // The response one tap carries: the dry spike, plus the room behind it.
+    const tail =
+      reverb === 'off' ? null : reverbTail(sampleRate, reverb, channel);
+    const baseLength = tail ? predelay + tail.length : 1;
+    const base = new Float32Array(baseLength);
+    base[0] = 1;
+    if (tail)
+      for (let i = 0; i < tail.length; i += 1) base[predelay + i] += tail[i];
+
+    const length = taps[taps.length - 1].offset + baseLength;
+    const out = new Float32Array(length);
+    for (const tap of taps) {
+      for (let i = 0; i < baseLength; i += 1)
+        out[tap.offset + i] += base[i] * tap.gain;
+    }
+    return out;
+  });
+  return [channels[0], channels[1]];
+};
+
+/** The space's headroom — each effect's measured trim, stacked. */
+export const spaceTrimDb = (echo: EffectLevel, reverb: EffectLevel): number =>
+  (echo === 'off' ? 0 : ECHO_LEVELS[echo].trimDb) +
+  (reverb === 'off' ? 0 : REVERB_LEVELS[reverb].trimDb);
+
+// ---------------------------------------------------------------------------
+// BASS BOOST — the "bass boosted" edit, made LOUD without clipping (2026-12-14).
+//
+// The EQ's own bass is +3 dB on purpose: a low shelf costs its full boost in
+// headroom, and the automatic trim takes that back off the whole sound, so a
+// big boost through the EQ only makes everything QUIETER with a little more
+// bass. A bass-boosted edit is the opposite — loud, heavy, pushed. That needs
+// the thing `eqResponse`'s notes name as the missing piece: "There is no
+// compressor, but there IS a `createWaveShaper` … Build the waveshaper before
+// raising the margin."
+//
+// So the stage is a LOW SHELF and a SOFT CLIPPER:
+//
+//   bands → shelf(+boost @ 100 Hz) → drive(1/D) → shaper(softClip(D·x)) → wall
+//
+// The drive and the curve undo each other below the knee — 1/D in, ×D in the
+// curve — so anything quieter than the knee passes at UNITY, and the boosted
+// peaks above it are rounded off smoothly to a ceiling under full scale. That
+// is a peak limiter with a soft knee: the sound gets heavier and louder, and
+// the output can never exceed `SOFT_CLIP_CEILING`, whatever the boost.
+//
+// ONE CURVE FOR EVERY LEVEL, AND THAT IS A CONSTRAINT. The library's
+// `WaveShaperNode` lets a curve be set ONCE per node (`InvalidStateError`
+// after that), so a curve per level would mean a new node per level change.
+// The curve is built for the largest boost instead (`LIMITER_DOMAIN_DB`, 12 dB of
+// domain), and the levels move only the shelf — a gain ramp, no rewire. The
+// shaper node itself exists only while the boost is on, exactly like the
+// echo's convolver: off is ABSENCE, which is the bit-exact bypass.
+// ---------------------------------------------------------------------------
+
+export const BASS_BOOST_HZ = 100;
+/**
+ * How far above full scale the limiter's domain reaches — the top boost. The
+ * same curve also follows the convolver whenever reverb is on (see
+ * `REVERB_LEVELS`), which is why it is a limiter's name and not the bass's.
+ */
+export const LIMITER_DOMAIN_DB = 12;
+/** Under the knee the curve is the identity; above it, a tanh to the ceiling. */
+export const SOFT_CLIP_KNEE = 0.7;
+/** Never full scale: the ceiling leaves room for the stages after it. */
+export const SOFT_CLIP_CEILING = 0.98;
+export const SOFT_CLIP_CURVE_SIZE = 4097;
+
+export const BASS_BOOST_LEVELS: Record<ActiveEffectLevel, { boostDb: number }> =
+  {
+    low: { boostDb: 6 },
+    medium: { boostDb: 9 },
+    high: { boostDb: 12 },
+  };
+
+/** The limiter's transfer function on a real level (1 = full scale). */
+export const softClip = (u: number): number => {
+  const magnitude = Math.abs(u);
+  if (magnitude <= SOFT_CLIP_KNEE) return u;
+  const room = SOFT_CLIP_CEILING - SOFT_CLIP_KNEE;
+  const shaped =
+    SOFT_CLIP_KNEE + room * Math.tanh((magnitude - SOFT_CLIP_KNEE) / room);
+  return Math.sign(u) * shaped;
+};
+
+/** The drive in front of the limiter's curve, linear — 1/D. */
+export const limiterDriveGain = (): number =>
+  Math.pow(10, -LIMITER_DOMAIN_DB / 20);
+
+/**
+ * The shaper's curve: input x ∈ [-1, 1] stands for a real level of D·x, so
+ * after the 1/D drive a signal below the knee comes out exactly as it went in.
+ */
+export const softClipCurve = (): Float32Array<ArrayBuffer> => {
+  const drive = Math.pow(10, LIMITER_DOMAIN_DB / 20);
+  const curve = new Float32Array(SOFT_CLIP_CURVE_SIZE);
+  for (let i = 0; i < SOFT_CLIP_CURVE_SIZE; i += 1) {
+    const x = (2 * i) / (SOFT_CLIP_CURVE_SIZE - 1) - 1;
+    curve[i] = softClip(drive * x);
+  }
+  return curve;
+};
+
+/** The bass stage's mute-rewire-unmute, the same shape as the space's. */
+export const BASS_FADE_SECONDS = 0.04;
+export const BASS_REWIRE_GAP_MS = 120;
