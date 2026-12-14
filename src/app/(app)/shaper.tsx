@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 
 import {
   Button,
+  DisclosureGroup,
   HStack,
   Picker,
   Section,
@@ -25,14 +26,25 @@ import { scrollSheetSection } from '@modules/audio-session';
 import { router } from 'expo-router';
 
 import { ScopeRowIos, useScopeWidth } from '@/components/player/ShapeFormIos';
-import { EqScope } from '@/components/player/ShapeScopesIos';
+import {
+  bassBoostDb,
+  BassBoostScope,
+  EchoScope,
+  echoTapDb,
+  EqScope,
+  formatSignedDb,
+  nextRoom1kDb,
+  NextRoomScope,
+  reverbDecayLabel,
+  ReverbScope,
+} from '@/components/player/ShapeScopesIos';
 import { SheetScreen } from '@/components/ui/SheetScreenIos';
 import { SKELETON_DELAY_MS } from '@/components/ui/Skeleton';
 import { useAppTheme } from '@/core';
 import { useDelayedShow } from '@/hooks/useDelayedShow';
-import { useShapeHand } from '@/hooks/useShapeHand';
+import { asLevel, useShapeHand } from '@/hooks/useShapeHand';
 import { useI18n } from '@/i18n';
-import { type EffectLevel } from '@/lib/audioEngine';
+import { EFFECT_LEVELS, type EffectLevel } from '@/lib/audioEngine';
 import { AUTO_DJ_MODES, isAutoDjMode, type DjFocus } from '@/lib/autoDj/plan';
 import {
   lastStopOf,
@@ -74,12 +86,14 @@ import { FormDisclosureRowIos, FormValueRowIos, SheetFormBodyIos } from '@/ui';
 //   Equalizer — the live curve and a row naming the preset, which opens the
 //     Equalizer sheet (presets and the five bands);
 //   Effects — Echo, Reverb, Bass Boost and Next Room as rows with their
-//     levels, each opening a small sheet with its scope, its levels and what
-//     it does;
+//     levels, each EXPANDING IN PLACE (a native `DisclosureGroup`, one open
+//     at a time) to its scope, its levels and what it does;
 //   DJ Juan.
 //
-// Every value is still visible here; only the detail moved one level down,
-// into sheets opened OVER this one so it stays the place you return to.
+// Every value is still visible here. The Equalizer's bands open a sheet over
+// this one; the effects do NOT — a sheet each was built first and read as too
+// many sheets, each too big for one control (Juan, 2026-12-14), so they fold
+// out where they sit.
 //
 // NOTHING HERE COMMITS, which is why the sheet has no bar action of its own and
 // inherits the family's plain close glyph from `IOS_FORM_SHEETS`. Every row
@@ -136,6 +150,12 @@ function ShaperSheetScreen() {
     bassBoost: useShaperStore(s => s.bass),
     nextRoom: useShaperStore(s => s.nextRoom),
   };
+  const setEcho = useShaperStore(s => s.setEcho);
+  const setReverb = useShaperStore(s => s.setReverb);
+  const setBass = useShaperStore(s => s.setBass);
+  const setNextRoom = useShaperStore(s => s.setNextRoom);
+  /** The one effect folded open, if any — opening another closes it. */
+  const [openEffect, setOpenEffect] = useState<ShapeEffect | null>(null);
   const style = useShaperStore(s => s.style);
   const styleIntensity = useShaperStore(s => s.styleIntensity);
   const applyStyle = useShaperStore(s => s.applyStyle);
@@ -172,11 +192,52 @@ function ShaperSheetScreen() {
     .replace('{ready}', String(djReady))
     .replace('{total}', String(djTotal));
 
-  const effectLabel: Record<ShapeEffect, string> = {
-    echo: t('player.echo'),
-    reverb: t('player.reverb'),
-    bassBoost: t('player.bassBoost'),
-    nextRoom: t('player.nextRoom'),
+  const effects: Record<
+    ShapeEffect,
+    {
+      label: string;
+      description: string;
+      meta: (level: EffectLevel) => string;
+      scope: (level: EffectLevel) => ReactElement;
+      set: (level: EffectLevel) => void;
+    }
+  > = {
+    echo: {
+      label: t('player.echo'),
+      description: t('player.echoDescription'),
+      meta: level => formatSignedDb(echoTapDb(level), locale),
+      scope: level => (
+        <EchoScope level={level} playing={playing} width={scopeWidth} />
+      ),
+      set: byHand(setEcho),
+    },
+    reverb: {
+      label: t('player.reverb'),
+      description: t('player.reverbDescription'),
+      meta: level => reverbDecayLabel(level, locale),
+      scope: level => (
+        <ReverbScope level={level} playing={playing} width={scopeWidth} />
+      ),
+      set: byHand(ownedByStyle(setReverb)),
+    },
+    bassBoost: {
+      label: t('player.bassBoost'),
+      description: t('player.bassBoostDescription'),
+      meta: level => formatSignedDb(bassBoostDb(level), locale),
+      scope: level => (
+        <BassBoostScope level={level} playing={playing} width={scopeWidth} />
+      ),
+      set: byHand(ownedByStyle(setBass)),
+    },
+    nextRoom: {
+      label: t('player.nextRoom'),
+      description: t('player.nextRoomDescription'),
+      meta: level => formatSignedDb(nextRoom1kDb(level), locale),
+      scope: level => (
+        <NextRoomScope level={level} playing={playing} width={scopeWidth} />
+      ),
+      set: byHand(setNextRoom),
+    },
   };
 
   const presetSummary =
@@ -309,23 +370,72 @@ function ShaperSheetScreen() {
           </VStack>
         </Section>
 
-        {/* THE EFFECTS: one row each with its level, each opening its own
-          sheet — scope, levels, and what it does. */}
+        {/* THE EFFECTS: one row each with its level, folding open in place
+          to its scope, a segmented level control and what it does. The label
+          carries the level so a closed row still says what is on. */}
         <Section title={t('player.shape.effects')}>
-          {SHAPE_EFFECTS.map(effect => (
-            <Button
-              key={effect}
-              onPress={() =>
-                router.push({ pathname: '/shaper-effect', params: { effect } })
-              }
-            >
-              <FormDisclosureRowIos
-                label={effectLabel[effect]}
-                value={shaperLevelLabel(t, levels[effect])}
-                colors={colors}
-              />
-            </Button>
-          ))}
+          {SHAPE_EFFECTS.map(effect => {
+            const { label, description, meta, scope, set } = effects[effect];
+            const level = levels[effect];
+            return (
+              <DisclosureGroup
+                key={effect}
+                // The chevron is chrome, not information: it takes the muted
+                // ink rather than the blue this Form tints its pickers with.
+                modifiers={[tint(colors.onSurfaceMuted)]}
+                isExpanded={openEffect === effect}
+                onIsExpandedChange={open =>
+                  setOpenEffect(
+                    open ? effect : prev => (prev === effect ? null : prev),
+                  )
+                }
+              >
+                <DisclosureGroup.Label>
+                  <HStack>
+                    <SwiftUIText
+                      modifiers={[foregroundStyle(colors.onSurface)]}
+                    >
+                      {label}
+                    </SwiftUIText>
+                    <Spacer />
+                    <SwiftUIText
+                      modifiers={[
+                        monospacedDigit(),
+                        foregroundStyle(colors.onSurfaceMuted),
+                      ]}
+                    >
+                      {level === 'off'
+                        ? shaperLevelLabel(t, level)
+                        : `${shaperLevelLabel(t, level)} · ${meta(level)}`}
+                    </SwiftUIText>
+                  </HStack>
+                </DisclosureGroup.Label>
+                <VStack spacing={15} alignment="leading">
+                  <ScopeRowIos width={scopeWidth}>{scope(level)}</ScopeRowIos>
+                  <Picker
+                    label={label}
+                    selection={level}
+                    onSelectionChange={key => set(asLevel(key))}
+                    modifiers={[pickerStyle('segmented')]}
+                  >
+                    {EFFECT_LEVELS.map(option => (
+                      <SwiftUIText key={option} modifiers={[tag(option)]}>
+                        {shaperLevelLabel(t, option)}
+                      </SwiftUIText>
+                    ))}
+                  </Picker>
+                  <SwiftUIText
+                    modifiers={[
+                      font({ textStyle: 'footnote' }),
+                      foregroundStyle(colors.onSurfaceMuted),
+                    ]}
+                  >
+                    {description}
+                  </SwiftUIText>
+                </VStack>
+              </DisclosureGroup>
+            );
+          })}
         </Section>
 
         {/* DJ JUAN CLOSES THE SHEET: Off, This Sound, All Sounds. On, it moves

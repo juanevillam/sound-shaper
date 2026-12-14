@@ -115,28 +115,19 @@ export const IOS_FORM_SHEETS: ReadonlyArray<{
    * so the rows render in the active appearance.
    */
   /**
-   * THE TWO SHEETS SHAPE OPENS (2026-12-14), stacked over it the way
-   * `clip-trim` stacks over `clips`. Shape is the parent: it keeps every
-   * control's current value on one screen, and these hold the detail — the
-   * Equalizer's presets and five bands, and one graded effect's scope, levels
-   * and description. Both are content-sized fractions, solved from
-   * `height ≈ 746.67 × f + 41` (see `edit-sound`) against the content each
-   * holds, and both accept the fractional-detent dimming the editor does: Shape
-   * stays visible behind them, which is the point of opening them over it.
-   * NOT YET BAND-SCANNED on a device — re-measure before calling them final.
+   * THE EQUALIZER, OPENED OVER SHAPE (2026-12-14) the way `clip-trim` stacks
+   * over `clips`: the presets and the five bands. FULL HEIGHT, and it has to
+   * be — it shipped at a fractional detent and the presets row came out with a
+   * WHITE value beside a BLUE chevron (Juan, on device): below the large detent
+   * iOS renders the sheet's SwiftUI in the inactive appearance, which is the
+   * same desaturation `shaper` itself is [1] to avoid. The effects opened a
+   * sheet of their own too, for a day; they fold out inside Shape now.
    */
   {
     name: 'shaper-eq',
-    detents: [0.72],
+    detents: [1],
     titled: true,
     titleKey: 'player.eq.title',
-  },
-  {
-    name: 'shaper-effect',
-    detents: [0.42],
-    titled: true,
-    // The screen states its own title — the effect's name.
-    titleKey: 'player.shape.title',
   },
   {
     name: 'clips',

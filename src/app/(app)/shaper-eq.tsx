@@ -83,7 +83,8 @@ export default function ShaperEqSheet() {
 
   return (
     <SheetScreen>
-      <SheetFormBodyIos>
+      {/* `fullHeight`: this route is `[1]` in `IOS_FORM_SHEETS`. */}
+      <SheetFormBodyIos fullHeight>
         <Section>
           <Picker
             label={t('player.shape.presets')}
