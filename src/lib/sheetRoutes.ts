@@ -80,10 +80,9 @@ export const IOS_FORM_SHEETS: ReadonlyArray<{
   },
   /**
    * FULL HEIGHT, like Settings and Account — this is a PRIMARY surface, not a
-   * quick edit. It holds a preset picker, five EQ sliders, a speed slider, a
-   * pitch toggle and the Echo and Next Room level pickers, most with their own
-   * footnote; it scrolled at 0.9 and it will scroll at anything less than the
-   * screen.
+   * quick edit. It holds Style, speed and pitch, the five-tile inspector with
+   * its fixed-height card, and DJ Juan; it fits one iPhone screen only at the
+   * large detent.
    *
    * A fractional detent also costs it the OS's sheet dimming (see `edit-sound`
    * above): below the large detent iOS keeps the presenting window primary and
@@ -114,21 +113,6 @@ export const IOS_FORM_SHEETS: ReadonlyArray<{
    * that is still right at ten clips. It also drops the fractional-detent dimming,
    * so the rows render in the active appearance.
    */
-  /**
-   * THE EQUALIZER, OPENED OVER SHAPE (2026-12-14) the way `clip-trim` stacks
-   * over `clips`: the presets and the five bands. FULL HEIGHT, and it has to
-   * be — it shipped at a fractional detent and the presets row came out with a
-   * WHITE value beside a BLUE chevron (Juan, on device): below the large detent
-   * iOS renders the sheet's SwiftUI in the inactive appearance, which is the
-   * same desaturation `shaper` itself is [1] to avoid. The effects opened a
-   * sheet of their own too, for a day; they fold out inside Shape now.
-   */
-  {
-    name: 'shaper-eq',
-    detents: [1],
-    titled: true,
-    titleKey: 'player.eq.title',
-  },
   {
     name: 'clips',
     detents: [1],

@@ -239,7 +239,7 @@ const smoothSvgPath = (points: readonly { x: number; y: number }[]): string => {
   return d;
 };
 
-const freqX = (hz: number, width: number): number =>
+export const freqX = (hz: number, width: number): number =>
   (Math.log(hz / F_LO) / Math.log(F_HI / F_LO)) * Math.max(1, width);
 
 const hzAtX = (x: number, width: number): number =>

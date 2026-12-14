@@ -114,11 +114,18 @@ export const translations = {
       },
       shape: {
         title: 'Shape',
-        effects: 'Effects',
         custom: 'Custom',
         none: 'None',
         pitchOff: 'Pitch Off',
         presets: 'Presets',
+        // THE INSPECTOR'S TILES — one word each, five across a card.
+        tiles: {
+          eq: 'EQ',
+          echo: 'Echo',
+          reverb: 'Reverb',
+          bassBoost: 'Bass',
+          nextRoom: 'Room',
+        },
         // ONE level vocabulary for both graded effects (Echo, Next Room) — a
         // second copy per effect would be the same word with two homes.
         levels: {
@@ -138,8 +145,10 @@ export const translations = {
       },
       eq: {
         title: 'Equalizer',
-        bands: 'Bands',
         hint: 'Bass on the left, treble on the right.',
+        // The Shape inspector's Equalizer: the curve itself is the control.
+        dragHint:
+          'Drag a point up or down. Bass is on the left, treble on the right.',
         presets: {
           flat: 'Flat',
           bass: 'Bass',
@@ -540,11 +549,17 @@ export const translations = {
       },
       shape: {
         title: 'Moldear',
-        effects: 'Efectos',
         custom: 'Personalizado',
         none: 'Ninguno',
         pitchOff: 'Tono libre',
         presets: 'Ajustes preestablecidos',
+        tiles: {
+          eq: 'EQ',
+          echo: 'Eco',
+          reverb: 'Reverb',
+          bassBoost: 'Graves',
+          nextRoom: 'Contigua',
+        },
         levels: {
           off: 'No',
           low: 'Bajo',
@@ -558,8 +573,9 @@ export const translations = {
       },
       eq: {
         title: 'Ecualizador',
-        bands: 'Bandas',
         hint: 'Graves a la izquierda, agudos a la derecha.',
+        dragHint:
+          'Arrastra un punto hacia arriba o hacia abajo. Los graves están a la izquierda y los agudos, a la derecha.',
         presets: {
           flat: 'Plano',
           bass: 'Graves',
@@ -920,11 +936,17 @@ export const translations = {
       },
       shape: {
         title: '塑形',
-        effects: '效果',
         custom: '自定',
         none: '无',
         pitchOff: '不保持音高',
         presets: '预置',
+        tiles: {
+          eq: '均衡',
+          echo: '回声',
+          reverb: '混响',
+          bassBoost: '低音',
+          nextRoom: '隔壁',
+        },
         levels: {
           off: '关闭',
           low: '低',
@@ -938,8 +960,8 @@ export const translations = {
       },
       eq: {
         title: '均衡器',
-        bands: '频段',
         hint: '左侧低音，右侧高音。',
+        dragHint: '上下拖移一个点。左侧为低音，右侧为高音。',
         presets: {
           flat: '平坦',
           bass: '低音',

@@ -1,4 +1,9 @@
-import { Pressable, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  type AccessibilityState,
+  Pressable,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import Animated, {
   useAnimatedStyle,
@@ -133,6 +138,8 @@ type SquashPressableProps = {
    * reads as nothing.
    */
   accessibilityLabel?: string;
+  /** Spoken state, such as a selected tile's. */
+  accessibilityState?: AccessibilityState;
 };
 
 /**
@@ -146,6 +153,7 @@ export function SquashPressable({
   onLongPress,
   style,
   accessibilityLabel,
+  accessibilityState,
 }: SquashPressableProps) {
   const squash = usePressSquash();
 
@@ -155,6 +163,7 @@ export function SquashPressable({
         unstable_pressDelay={PRESS_IN_DELAY_MS}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
+        accessibilityState={accessibilityState}
         onPress={onPress}
         onLongPress={onLongPress}
         onPressIn={squash.onPressIn}

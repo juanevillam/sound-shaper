@@ -1,10 +1,9 @@
 import { useEffect, useState, type ReactElement } from 'react';
 
 import {
-  Button,
-  DisclosureGroup,
   HStack,
   Picker,
+  RNHostView,
   Section,
   Slider,
   Spacer,
@@ -15,23 +14,33 @@ import {
 import {
   accessibilityLabel,
   accessibilityValue,
+  disabled,
   font,
   foregroundStyle,
+  frame,
   monospacedDigit,
   pickerStyle,
   tag,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
-import { scrollSheetSection } from '@modules/audio-session';
-import { router } from 'expo-router';
 
-import { ScopeRowIos, useScopeWidth } from '@/components/player/ShapeFormIos';
+import {
+  cellWidthOf,
+  EqCurveEditorIos,
+  INSPECTOR_KEYS,
+  ScopeRowIos,
+  ShapeTilesIos,
+  TILE_STRIP_HEIGHT,
+  useScopeWidth,
+  type InspectorKey,
+  type Tile,
+} from '@/components/player/ShapeInspectorIos';
 import {
   bassBoostDb,
   BassBoostScope,
   EchoScope,
   echoTapDb,
-  EqScope,
+  eqExtremeDb,
   formatSignedDb,
   nextRoom1kDb,
   NextRoomScope,
@@ -44,7 +53,7 @@ import { useAppTheme } from '@/core';
 import { useDelayedShow } from '@/hooks/useDelayedShow';
 import { asLevel, useShapeHand } from '@/hooks/useShapeHand';
 import { useI18n } from '@/i18n';
-import { EFFECT_LEVELS, type EffectLevel } from '@/lib/audioEngine';
+import { EFFECT_LEVELS, EQ_BANDS, type EffectLevel } from '@/lib/audioEngine';
 import { AUTO_DJ_MODES, isAutoDjMode, type DjFocus } from '@/lib/autoDj/plan';
 import {
   lastStopOf,
@@ -53,7 +62,7 @@ import {
   rateToStop,
   stopToRate,
 } from '@/lib/player';
-import { SHAPE_EFFECTS, type ShapeEffect } from '@/lib/shapeEffects';
+import { type ShapeEffect } from '@/lib/shapeEffects';
 import {
   isStyleId,
   isStyleIntensity,
@@ -65,53 +74,54 @@ import { track } from '@/services/firebase/analytics';
 import { autoDjModeLabel, useAutoDjStore } from '@/store/autoDj';
 import { usePlayerStore } from '@/store/player';
 import {
+  EQ_PRESETS,
   levelLabel as shaperLevelLabel,
   presetLabel,
   styleLabel,
   useShaperStore,
 } from '@/store/shaper';
-import { FormDisclosureRowIos, FormValueRowIos, SheetFormBodyIos } from '@/ui';
+import { FormValueRowIos, SheetFormBodyIos } from '@/ui';
 
-// iOS-only route: every sound-shaping control, as a grouped native `Form`.
+// iOS-only route: every sound-shaping control on ONE screen that does not
+// scroll and does not move under the finger (Juan, 2026-12-14).
 //
-// SHAPE IS THE PARENT, AND IT READS ON ONE SCREEN (Juan, 2026-12-14). With
-// Styles, Reverb and Bass Boost added it had become a list of thirteen
-// sections — a scope and a footnote per effect, five EQ sliders — and it took
-// scrolling up and down to use. It is five cards now, in the order a person
-// reaches for them:
-//
-//   Style + Intensity — one pick that sets several controls, so it leads;
-//   Playback Speed + Preserve Pitch — one card, because the switch only
-//     decides what changing the speed does;
-//   Equalizer — the live curve and a row naming the preset, which opens the
-//     Equalizer sheet (presets and the five bands);
-//   Effects — Echo, Reverb, Bass Boost and Next Room as rows with their
-//     levels, each EXPANDING IN PLACE (a native `DisclosureGroup`, one open
-//     at a time) to its scope, its levels and what it does;
-//   DJ Juan.
-//
-// Every value is still visible here. The Equalizer's bands open a sheet over
-// this one; the effects do NOT — a sheet each was built first and read as too
-// many sheets, each too big for one control (Juan, 2026-12-14), so they fold
-// out where they sit.
+//   Style + Intensity — one pick that sets several controls, so it leads.
+//     Intensity is always there, disabled until a Style is on, so picking one
+//     adds no row.
+//   Playback Speed + Preserve Pitch — one card: the switch only decides what
+//     changing the speed does.
+//   THE INSPECTOR — five tiles (Equalizer, Echo, Reverb, Bass Boost, Next
+//     Room), each showing its state, over one card at a fixed height that
+//     shows the selected one: its live scope, its control and what it does.
+//     The Equalizer's control is its own curve, dragged point by point, with
+//     the presets beside it. See `ShapeInspectorIos` for what this replaced.
+//   DJ Juan — still here until it has its own surface. While it mixes, the
+//     inspector follows whatever it is moving.
 //
 // NOTHING HERE COMMITS, which is why the sheet has no bar action of its own and
-// inherits the family's plain close glyph from `IOS_FORM_SHEETS`. Every row
+// inherits the family's plain close glyph from `IOS_FORM_SHEETS`. Every control
 // takes effect on the live audio graph as you move it.
 
 /** The Style row's tag for no Style; never a real Style id. */
 const ORIGINAL_TAG = 'original';
 /** The Style row's tag for a Style taken apart by hand. */
 const CUSTOM_TAG = 'custom';
+/** The Presets row's tag for a hand-shaped curve; never a real preset key. */
+const CUSTOM_PRESET_TAG = 'custom';
 
-/** 0-indexed `Form` section for each DJ focus target. */
-const DJ_FOCUS_SECTION: Record<DjFocus, number> = {
-  speed: 1,
-  keepPitch: 1,
-  presets: 2,
-  eq: 2,
-  echo: 3,
-  nextRoom: 3,
+/**
+ * Two footnote lines — every description in all three languages fits in
+ * two at the default text size, so every tile's card is the same height. A
+ * larger text size grows it rather than clipping the copy.
+ */
+const DESCRIPTION_MIN_HEIGHT = 36;
+
+/** Which tile shows what DJ Juan is moving; speed and pitch have none. */
+const DJ_FOCUS_TILE: Partial<Record<DjFocus, InspectorKey>> = {
+  presets: 'eq',
+  eq: 'eq',
+  echo: 'echo',
+  nextRoom: 'nextRoom',
 };
 
 /**
@@ -129,6 +139,7 @@ function DjProgressRow(props: Parameters<typeof FormValueRowIos>[0]) {
 function ShaperSheetScreen() {
   const { t, locale } = useI18n();
   const scopeWidth = useScopeWidth();
+  const cellWidth = cellWidthOf(scopeWidth);
   const { colors } = useAppTheme();
   const { byHand, ownedByStyle } = useShapeHand();
 
@@ -143,7 +154,9 @@ function ShaperSheetScreen() {
   const setKeepPitch = usePlayerStore(s => s.setKeepPitch);
 
   const gains = useShaperStore(s => s.gains);
+  const setBandGain = useShaperStore(s => s.setBandGain);
   const activePreset = useShaperStore(s => s.activePreset);
+  const applyPreset = useShaperStore(s => s.applyPreset);
   const levels: Record<ShapeEffect, EffectLevel> = {
     echo: useShaperStore(s => s.echo),
     reverb: useShaperStore(s => s.reverb),
@@ -154,8 +167,6 @@ function ShaperSheetScreen() {
   const setReverb = useShaperStore(s => s.setReverb);
   const setBass = useShaperStore(s => s.setBass);
   const setNextRoom = useShaperStore(s => s.setNextRoom);
-  /** The one effect folded open, if any — opening another closes it. */
-  const [openEffect, setOpenEffect] = useState<ShapeEffect | null>(null);
   const style = useShaperStore(s => s.style);
   const styleIntensity = useShaperStore(s => s.styleIntensity);
   const applyStyle = useShaperStore(s => s.applyStyle);
@@ -168,12 +179,15 @@ function ShaperSheetScreen() {
   const djTotal = useAutoDjStore(s => s.total);
   const setDjMode = useAutoDjStore(s => s.setMode);
 
+  /** The tile the card shows. The Equalizer first: it is the one most used. */
+  const [selected, setSelected] = useState<InspectorKey>('eq');
+
+  // WHILE DJ JUAN MIXES, THE CARD SHOWS WHAT IT IS MOVING — the job the
+  // sheet's auto-scroll used to do, without moving anything.
   useEffect(() => {
     if (!djOn || !djFocus) return;
-    const section = DJ_FOCUS_SECTION[djFocus];
-    scrollSheetSection(section);
-    const timer = setTimeout(() => scrollSheetSection(section), 280);
-    return () => clearTimeout(timer);
+    const tile = DJ_FOCUS_TILE[djFocus];
+    if (tile) setSelected(tile);
   }, [djOn, djFocus]);
 
   const pickStyle = (key: unknown) => {
@@ -242,6 +256,42 @@ function ShaperSheetScreen() {
 
   const presetSummary =
     presetLabel(t, activePreset) ?? t('player.shape.custom');
+  const levelSummary = (effect: ShapeEffect) => {
+    const level = levels[effect];
+    return level === 'off'
+      ? shaperLevelLabel(t, level)
+      : `${shaperLevelLabel(t, level)} · ${effects[effect].meta(level)}`;
+  };
+
+  const tiles: Tile[] = INSPECTOR_KEYS.map(key =>
+    key === 'eq'
+      ? {
+          key,
+          kind: 'eq',
+          gains,
+          label: t('player.shape.tiles.eq'),
+          a11yLabel: `${t('player.eq.title')}, ${presetSummary}`,
+        }
+      : {
+          key,
+          kind: 'effect',
+          level: levels[key],
+          label: t(`player.shape.tiles.${key}`),
+          a11yLabel: `${effects[key].label}, ${shaperLevelLabel(t, levels[key])}`,
+        },
+  );
+
+  const eqActive = gains.some(g => g !== 0);
+  const inspectorTitle =
+    selected === 'eq' ? t('player.eq.title') : effects[selected].label;
+  const inspectorValue =
+    selected === 'eq'
+      ? eqActive
+        ? `${presetSummary} · ${formatSignedDb(eqExtremeDb(gains), locale)}`
+        : presetSummary
+      : levelSummary(selected);
+  const inspectorValueOn =
+    selected === 'eq' ? eqActive : levels[selected] !== 'off';
 
   /**
    * MONOCHROME FILLS, the same conversion `PlayerScrubber.ios.tsx` already
@@ -253,15 +303,88 @@ function ShaperSheetScreen() {
    */
   const sliderInk = [tint(colors.onSurface)];
 
+  /** A section header: its name, and its value right-aligned in digits. */
+  const valueHeader = (title: string, value: string, on: boolean) => (
+    <HStack>
+      <SwiftUIText
+        modifiers={[font({ textStyle: 'footnote', weight: 'regular' })]}
+      >
+        {title}
+      </SwiftUIText>
+      <Spacer />
+      <SwiftUIText
+        modifiers={[
+          font({ textStyle: 'footnote', weight: 'regular' }),
+          monospacedDigit(),
+          foregroundStyle(on ? colors.onSurface : colors.onSurfaceMuted),
+        ]}
+      >
+        {value}
+      </SwiftUIText>
+    </HStack>
+  );
+
+  const bandLabels = EQ_BANDS.map(band => band.label);
+
+  const inspectorScope =
+    selected === 'eq' ? (
+      <EqCurveEditorIos
+        gains={gains}
+        playing={playing}
+        width={scopeWidth}
+        bandLabels={bandLabels}
+        onBandChange={byHand(setBandGain)}
+      />
+    ) : (
+      effects[selected].scope(levels[selected])
+    );
+
+  const inspectorControl =
+    selected === 'eq' ? (
+      <Picker
+        label={t('player.shape.presets')}
+        selection={activePreset ?? CUSTOM_PRESET_TAG}
+        onSelectionChange={key => {
+          if (key !== CUSTOM_PRESET_TAG) byHand(applyPreset)(String(key));
+        }}
+        modifiers={[pickerStyle('menu')]}
+      >
+        {EQ_PRESETS.map(preset => (
+          <SwiftUIText key={preset.i18nKey} modifiers={[tag(preset.i18nKey)]}>
+            {presetLabel(t, preset.i18nKey) ?? t('player.eq.presets.flat')}
+          </SwiftUIText>
+        ))}
+        {/* A hand-shaped curve is a value too, listed only while true. */}
+        {activePreset === null ? (
+          <SwiftUIText modifiers={[tag(CUSTOM_PRESET_TAG)]}>
+            {t('player.shape.custom')}
+          </SwiftUIText>
+        ) : null}
+      </Picker>
+    ) : (
+      <Picker
+        label={effects[selected].label}
+        selection={levels[selected]}
+        onSelectionChange={key => effects[selected].set(asLevel(key))}
+        modifiers={[pickerStyle('segmented')]}
+      >
+        {EFFECT_LEVELS.map(option => (
+          <SwiftUIText key={option} modifiers={[tag(option)]}>
+            {shaperLevelLabel(t, option)}
+          </SwiftUIText>
+        ))}
+      </Picker>
+    );
+
   return (
     // `SheetScreen` is the family's full-height sheet root — see its docstring.
     <SheetScreen>
       {/* `fullHeight`: this route is `[1]` in `IOS_FORM_SHEETS`, and the body
           pulls back a different amount there — see `SheetFormBodyIos`. */}
       <SheetFormBodyIos fullHeight>
-        {/* STYLE: the one-pick recipes, and — while one is on — its Intensity
-          as a second row in the same card. Custom is listed only while it is
-          true, exactly as the Presets row does it. */}
+        {/* STYLE: the one-pick recipes. Intensity stands under it always,
+          disabled while no Style is on, so choosing one moves nothing.
+          Custom is listed only while it is true, as the Presets row does. */}
         <Section>
           <Picker
             label={t('player.style.title')}
@@ -283,48 +406,34 @@ function ShaperSheetScreen() {
               </SwiftUIText>
             ) : null}
           </Picker>
-          {isStyleId(style) ? (
-            <Picker
-              label={t('player.style.intensity')}
-              selection={styleIntensity}
-              onSelectionChange={key => {
-                if (isStyleIntensity(key)) byHand(setStyleIntensity)(key);
-              }}
-              modifiers={[pickerStyle('menu')]}
-            >
-              {STYLE_INTENSITIES.map(level => (
-                <SwiftUIText key={level} modifiers={[tag(level)]}>
-                  {shaperLevelLabel(t, level)}
-                </SwiftUIText>
-              ))}
-            </Picker>
-          ) : null}
+          <Picker
+            label={t('player.style.intensity')}
+            selection={styleIntensity}
+            onSelectionChange={key => {
+              if (isStyleIntensity(key)) byHand(setStyleIntensity)(key);
+            }}
+            modifiers={[
+              pickerStyle('segmented'),
+              disabled(!isStyleId(style)),
+              accessibilityLabel(t('player.style.intensity')),
+            ]}
+          >
+            {STYLE_INTENSITIES.map(level => (
+              <SwiftUIText key={level} modifiers={[tag(level)]}>
+                {shaperLevelLabel(t, level)}
+              </SwiftUIText>
+            ))}
+          </Picker>
         </Section>
 
         {/* SPEED AND PITCH, ONE CARD: the switch only decides whether changing
           the speed also changes how high the sound is. */}
         <Section
-          header={
-            <HStack>
-              <SwiftUIText
-                modifiers={[font({ textStyle: 'footnote', weight: 'regular' })]}
-              >
-                {t('player.speed')}
-              </SwiftUIText>
-              <Spacer />
-              <SwiftUIText
-                modifiers={[
-                  font({ textStyle: 'footnote', weight: 'regular' }),
-                  monospacedDigit(),
-                  foregroundStyle(
-                    rate !== 1 ? colors.onSurface : colors.onSurfaceMuted,
-                  ),
-                ]}
-              >
-                {rateLabel(rate, locale)}
-              </SwiftUIText>
-            </HStack>
-          }
+          header={valueHeader(
+            t('player.speed'),
+            rateLabel(rate, locale),
+            rate !== 1,
+          )}
         >
           <Slider
             modifiers={[
@@ -353,95 +462,53 @@ function ShaperSheetScreen() {
           />
         </Section>
 
-        {/* THE EQUALIZER: the live curve, and a row naming the preset that
-          opens the bands. */}
-        <Section title={t('player.eq.title')}>
-          <VStack spacing={15}>
-            <ScopeRowIos width={scopeWidth}>
-              <EqScope gains={gains} playing={playing} width={scopeWidth} />
-            </ScopeRowIos>
-            <Button onPress={() => router.push('/shaper-eq')}>
-              <FormDisclosureRowIos
-                label={t('player.shape.presets')}
-                value={presetSummary}
-                colors={colors}
+        {/* THE INSPECTOR: the tiles, then the selected one's card. The header
+          names it and says its value, the way Playback Speed's does. */}
+        <Section
+          header={valueHeader(inspectorTitle, inspectorValue, inspectorValueOn)}
+        >
+          <VStack
+            modifiers={[frame({ width: cellWidth, height: TILE_STRIP_HEIGHT })]}
+          >
+            <RNHostView>
+              <ShapeTilesIos
+                tiles={tiles}
+                selected={selected}
+                onSelect={setSelected}
+                width={cellWidth}
               />
-            </Button>
+            </RNHostView>
+          </VStack>
+          <VStack spacing={15} alignment="leading">
+            <ScopeRowIos width={scopeWidth}>{inspectorScope}</ScopeRowIos>
+            {inspectorControl}
+            <VStack
+              modifiers={[
+                frame({
+                  width: cellWidth,
+                  minHeight: DESCRIPTION_MIN_HEIGHT,
+                  alignment: 'topLeading',
+                }),
+              ]}
+            >
+              <SwiftUIText
+                modifiers={[
+                  font({ textStyle: 'footnote' }),
+                  foregroundStyle(colors.onSurfaceMuted),
+                ]}
+              >
+                {selected === 'eq'
+                  ? t('player.eq.dragHint')
+                  : effects[selected].description}
+              </SwiftUIText>
+            </VStack>
           </VStack>
         </Section>
 
-        {/* THE EFFECTS: one row each with its level, folding open in place
-          to its scope, a segmented level control and what it does. The label
-          carries the level so a closed row still says what is on. */}
-        <Section title={t('player.shape.effects')}>
-          {SHAPE_EFFECTS.map(effect => {
-            const { label, description, meta, scope, set } = effects[effect];
-            const level = levels[effect];
-            return (
-              <DisclosureGroup
-                key={effect}
-                // The chevron is chrome, not information: it takes the muted
-                // ink rather than the blue this Form tints its pickers with.
-                modifiers={[tint(colors.onSurfaceMuted)]}
-                isExpanded={openEffect === effect}
-                onIsExpandedChange={open =>
-                  setOpenEffect(
-                    open ? effect : prev => (prev === effect ? null : prev),
-                  )
-                }
-              >
-                <DisclosureGroup.Label>
-                  <HStack>
-                    <SwiftUIText
-                      modifiers={[foregroundStyle(colors.onSurface)]}
-                    >
-                      {label}
-                    </SwiftUIText>
-                    <Spacer />
-                    <SwiftUIText
-                      modifiers={[
-                        monospacedDigit(),
-                        foregroundStyle(colors.onSurfaceMuted),
-                      ]}
-                    >
-                      {level === 'off'
-                        ? shaperLevelLabel(t, level)
-                        : `${shaperLevelLabel(t, level)} · ${meta(level)}`}
-                    </SwiftUIText>
-                  </HStack>
-                </DisclosureGroup.Label>
-                <VStack spacing={15} alignment="leading">
-                  <ScopeRowIos width={scopeWidth}>{scope(level)}</ScopeRowIos>
-                  <Picker
-                    label={label}
-                    selection={level}
-                    onSelectionChange={key => set(asLevel(key))}
-                    modifiers={[pickerStyle('segmented')]}
-                  >
-                    {EFFECT_LEVELS.map(option => (
-                      <SwiftUIText key={option} modifiers={[tag(option)]}>
-                        {shaperLevelLabel(t, option)}
-                      </SwiftUIText>
-                    ))}
-                  </Picker>
-                  <SwiftUIText
-                    modifiers={[
-                      font({ textStyle: 'footnote' }),
-                      foregroundStyle(colors.onSurfaceMuted),
-                    ]}
-                  >
-                    {description}
-                  </SwiftUIText>
-                </VStack>
-              </DisclosureGroup>
-            );
-          })}
-        </Section>
-
-        {/* DJ JUAN CLOSES THE SHEET: Off, This Sound, All Sounds. On, it moves
-          every control above it itself; off from here, the shape goes back to
-          what it was. While the library is read the first time in All Sounds
-          mode, a row says how far that has got. */}
+        {/* DJ JUAN: Off, This Sound, All Sounds. On, it moves every control
+          above it itself; off from here, the shape goes back to what it was.
+          While the library is read the first time in All Sounds mode, a row
+          says how far that has got. */}
         <Section
           footer={<SwiftUIText>{t('player.autoDjDescription')}</SwiftUIText>}
         >
