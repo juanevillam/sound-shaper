@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Clip } from '../../src/services/firebase/clips';
 import { type Sound } from '../../src/services/firebase/sounds';
 
-// The store drives the shared audio graph; here that graph is three spies.
+// The store drives the shared audio graph; here that graph is a few spies.
 const engine = vi.hoisted(() => ({
   pause: vi.fn(),
   play: vi.fn(),
+  softPause: vi.fn(),
+  softPlay: vi.fn(),
   seek: vi.fn(),
 }));
 vi.mock('@/lib/audioEngine', () => ({ audioEngine: engine }));

@@ -136,6 +136,13 @@ const dbToLinear = (db: number): number => Math.pow(10, db / 20);
 
 type Graph = {
   mediaSource: AudioNode;
+  /**
+   * THE SOFT TRANSPORT'S GATE — unity, except while a press of play or pause
+   * fades the sound in or out (`softPlay` / `softPause`). FIRST in the chain,
+   * before every effect, so a pause fades the SONG and lets Echo and Reverb
+   * ring out after it rather than cutting their tails.
+   */
+  gate: GainNode;
   trim: GainNode;
   bands: BiquadFilterNode[];
   /** Bass Boost's shelf — 0 dB, an exact identity, while it is off. */
@@ -182,6 +189,34 @@ let spaceGeneration = 0;
 /** Guards the deferred clipper rewire — see `applyBass`. */
 let bassRewireTimer: ReturnType<typeof setTimeout> | null = null;
 let bassGeneration = 0;
+
+/**
+ * A PRESS OF PLAY OR PAUSE FADES (Juan, 2026-12-14). He heard it first at
+ * Ultra Slowed — the reverb ringing on after a pause and swelling back on play
+ * — and asked for that softness at every speed. A quarter second is long enough
+ * to read as a touch rather than a cut, and short enough that pause still
+ * answers the finger.
+ */
+const SOFT_TRANSPORT_SECONDS = 0.25;
+/** Guards the deferred pause at the end of a fade-out — see `softPause`. */
+let softPauseTimer: ReturnType<typeof setTimeout> | null = null;
+
+const cancelSoftPause = () => {
+  if (softPauseTimer !== null) {
+    clearTimeout(softPauseTimer);
+    softPauseTimer = null;
+  }
+};
+
+/** Slide the gate to `target` from wherever it is now. */
+const rampGate = (target: number, seconds: number) => {
+  if (!graph || !context) return;
+  const gain = graph.gate.gain;
+  const now = context.currentTime;
+  gain.cancelScheduledValues(now);
+  gain.setValueAtTime(gain.value, now);
+  gain.linearRampToValueAtTime(target, now + seconds);
+};
 
 /** How long the NEXT graph fades in over — see `fadeInNextLoad`. */
 let pendingFadeS = 0;
@@ -615,8 +650,11 @@ export const audioEngine = {
     // wants a parallel path here (a reverb's wet/dry, a sidechain) must fold it
     // into a single node instead — a convolver whose impulse response carries
     // the dry path is the worked example.
+    const gate = ctx.createGain();
+    gate.gain.setValueAtTime(1, ctx.currentTime);
     let node: AudioNode = mediaSource;
-    node.connect(trim);
+    node.connect(gate);
+    gate.connect(trim);
     node = trim;
     for (const band of bands) {
       node.connect(band);
@@ -674,6 +712,7 @@ export const audioEngine = {
 
     graph = {
       mediaSource,
+      gate,
       trim,
       bands,
       bassShelf,
@@ -717,8 +756,10 @@ export const audioEngine = {
       bassRewireTimer = null;
     }
     bassGeneration += 1;
+    cancelSoftPause();
     try {
       graph.mediaSource.disconnect();
+      graph.gate.disconnect();
       graph.trim.disconnect();
       graph.bands.forEach(band => band.disconnect());
       graph.bassShelf.disconnect();
@@ -828,11 +869,51 @@ export const audioEngine = {
   },
 
   // --- Transport (delegates to the streaming <Audio> handle) ---------------
+  // A plain play or pause is INSTANT and puts the gate back to unity: every
+  // other caller (a load, a seek, a clip's end) wants the sound exactly there.
   play(): void {
+    cancelSoftPause();
+    if (graph && context) {
+      graph.gate.gain.cancelScheduledValues(context.currentTime);
+      graph.gate.gain.setValueAtTime(1, context.currentTime);
+    }
     handle?.play();
   },
   pause(): void {
+    cancelSoftPause();
     handle?.pause();
+  },
+  /**
+   * The person's own pause: the sound fades out, THEN the element pauses —
+   * so the playhead stops where the fade ended, and whatever room the sound
+   * is in rings out after it. A play inside the fade turns it back around.
+   */
+  softPause(): void {
+    if (!graph || !context) {
+      handle?.pause();
+      return;
+    }
+    cancelSoftPause();
+    rampGate(0, SOFT_TRANSPORT_SECONDS);
+    softPauseTimer = setTimeout(() => {
+      softPauseTimer = null;
+      handle?.pause();
+    }, SOFT_TRANSPORT_SECONDS * 1000);
+  },
+  /** The person's own play: the element starts and the sound fades in. */
+  softPlay(): void {
+    if (!graph || !context) {
+      handle?.play();
+      return;
+    }
+    const pausing = softPauseTimer !== null;
+    cancelSoftPause();
+    if (!pausing) {
+      graph.gate.gain.cancelScheduledValues(context.currentTime);
+      graph.gate.gain.setValueAtTime(0, context.currentTime);
+      handle?.play();
+    }
+    rampGate(1, SOFT_TRANSPORT_SECONDS);
   },
   seek(seconds: number): void {
     handle?.seekToTime(seconds);

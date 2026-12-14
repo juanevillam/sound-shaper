@@ -409,11 +409,12 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
   toggle: () => {
     if (!get().current) return;
 
+    // The person's own press, so it FADES — see `softPause`.
     if (get().playing) {
-      audioEngine.pause();
+      audioEngine.softPause();
       set({ playing: false });
     } else {
-      audioEngine.play();
+      audioEngine.softPlay();
       set({ playing: true });
     }
   },
@@ -429,7 +430,7 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
    */
   pause: () => {
     if (!get().playing) return;
-    audioEngine.pause();
+    audioEngine.softPause();
     set({ playing: false });
   },
 
