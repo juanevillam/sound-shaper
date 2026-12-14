@@ -114,6 +114,7 @@ export const translations = {
       },
       shape: {
         title: 'Shape',
+        effects: 'Effects',
         custom: 'Custom',
         none: 'None',
         pitchOff: 'Pitch Off',
@@ -137,6 +138,7 @@ export const translations = {
       },
       eq: {
         title: 'Equalizer',
+        bands: 'Bands',
         hint: 'Bass on the left, treble on the right.',
         presets: {
           flat: 'Flat',
@@ -538,6 +540,7 @@ export const translations = {
       },
       shape: {
         title: 'Moldear',
+        effects: 'Efectos',
         custom: 'Personalizado',
         none: 'Ninguno',
         pitchOff: 'Tono libre',
@@ -555,6 +558,7 @@ export const translations = {
       },
       eq: {
         title: 'Ecualizador',
+        bands: 'Bandas',
         hint: 'Graves a la izquierda, agudos a la derecha.',
         presets: {
           flat: 'Plano',
@@ -916,6 +920,7 @@ export const translations = {
       },
       shape: {
         title: '塑形',
+        effects: '效果',
         custom: '自定',
         none: '无',
         pitchOff: '不保持音高',
@@ -933,6 +938,7 @@ export const translations = {
       },
       eq: {
         title: '均衡器',
+        bands: '频段',
         hint: '左侧低音，右侧高音。',
         presets: {
           flat: '平坦',

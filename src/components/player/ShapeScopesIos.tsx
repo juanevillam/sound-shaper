@@ -1092,26 +1092,31 @@ export function ReverbScope({
         const xStart = -WAVE_OVERSCAN_X;
         const xEnd = w + WAVE_OVERSCAN_X;
         const count = Math.max(64, Math.round((xEnd - xStart) / 2));
-        // The dry spike stands at the left edge at full height; the tail
-        // starts lower (its level is the wet amount) and falls 60 dB over
-        // the room's RT60, drawn on a dB axis so the decay reads as a slope.
-        const spikeX = Math.max(2, w * 0.02);
-        const tailTop = Math.min(1, 0.35 + 0.65 * wetAmt);
-        const pts: { x: number; y: number }[] = [
-          { x: xStart, y: lineFloor },
-          { x: spikeX - 1.5, y: lineFloor },
-          { x: spikeX, y: lineFloor - lineSpan * posture },
-          { x: spikeX + 1.5, y: lineFloor - lineSpan * tailTop * posture },
-        ];
+        // THE ROOM'S ENVELOPE, ON AN AMPLITUDE AXIS — a quick swell (the
+        // reflections building up), then an exponential fall that takes the
+        // level's RT60 to lose 60 dB. It was first drawn in dB, which makes a
+        // straight ramp ending in a hard corner on the floor beside a 1px dry
+        // spike pinned to the edge: the one scope that read as broken. Echo
+        // draws the same kind of curve, and this sits under it.
+        const maxRise = lineSpan * (0.5 + 0.5 * wetAmt) * posture;
+        const swellS = 0.09;
+        const raw: number[] = [];
+        let peak = 0;
         for (let p = 0; p <= count; p += 1) {
-          const x = spikeX + 1.5 + (p / count) * (xEnd - spikeX - 1.5);
-          const t = ((x - spikeX) / Math.max(1, w)) * REVERB_WINDOW_S;
-          const db = (-60 * t) / Math.max(0.2, decayS);
-          const level = Math.max(0, 1 + db / 60);
-          pts.push({ x, y: lineFloor - lineSpan * tailTop * level * posture });
+          const x = xStart + (p / count) * (xEnd - xStart);
+          const t = (Math.max(0, x) / Math.max(1, w)) * REVERB_WINDOW_S;
+          const env =
+            (1 - Math.exp(-t / swellS)) *
+            Math.exp((-6.9 * t) / Math.max(0.2, decayS));
+          raw.push(env);
+          if (env > peak) peak = env;
         }
+        const pts = raw.map((env, p) => ({
+          x: xStart + (p / count) * (xEnd - xStart),
+          y: lineFloor - maxRise * (env / (peak || 1)),
+        }));
 
-        const line = polylinePath(pts);
+        const line = smoothSvgPath(pts);
         const bottom = DIVIDER_TOP_Y.toFixed(1);
         const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
 

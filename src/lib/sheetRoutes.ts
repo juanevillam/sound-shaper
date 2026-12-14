@@ -114,6 +114,30 @@ export const IOS_FORM_SHEETS: ReadonlyArray<{
    * that is still right at ten clips. It also drops the fractional-detent dimming,
    * so the rows render in the active appearance.
    */
+  /**
+   * THE TWO SHEETS SHAPE OPENS (2026-12-14), stacked over it the way
+   * `clip-trim` stacks over `clips`. Shape is the parent: it keeps every
+   * control's current value on one screen, and these hold the detail — the
+   * Equalizer's presets and five bands, and one graded effect's scope, levels
+   * and description. Both are content-sized fractions, solved from
+   * `height ≈ 746.67 × f + 41` (see `edit-sound`) against the content each
+   * holds, and both accept the fractional-detent dimming the editor does: Shape
+   * stays visible behind them, which is the point of opening them over it.
+   * NOT YET BAND-SCANNED on a device — re-measure before calling them final.
+   */
+  {
+    name: 'shaper-eq',
+    detents: [0.72],
+    titled: true,
+    titleKey: 'player.eq.title',
+  },
+  {
+    name: 'shaper-effect',
+    detents: [0.42],
+    titled: true,
+    // The screen states its own title — the effect's name.
+    titleKey: 'player.shape.title',
+  },
   {
     name: 'clips',
     detents: [1],
