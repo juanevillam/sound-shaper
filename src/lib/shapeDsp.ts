@@ -592,12 +592,28 @@ export const SOFT_CLIP_KNEE = 0.7;
 export const SOFT_CLIP_CEILING = 0.98;
 export const SOFT_CLIP_CURVE_SIZE = 4097;
 
-export const BASS_BOOST_LEVELS: Record<ActiveEffectLevel, { boostDb: number }> =
-  {
-    low: { boostDb: 6 },
-    medium: { boostDb: 9 },
-    high: { boostDb: 12 },
-  };
+/**
+ * THE BOOST TAKES ITS OWN HEADROOM (2026-12-14). It used to hand the full
+ * shelf to the limiter: +12 dB of bass on a master that already peaks near
+ * full scale sits above the 0.7 knee most of the time, so High was a
+ * saturator running constantly rather than a limiter catching peaks — part of
+ * the "rocky" sound Juan heard under heavy shaping. `trimDb` lowers the whole
+ * stage by 60 % of its boost, so the bottom still rises by the full amount
+ * against everything else while the limiter only rounds what pokes through
+ * (`test/unit/spaceHeadroom.test.ts` measures how much it touches).
+ */
+export const BASS_BOOST_LEVELS: Record<
+  ActiveEffectLevel,
+  { boostDb: number; trimDb: number }
+> = {
+  low: { boostDb: 6, trimDb: -3.6 },
+  medium: { boostDb: 9, trimDb: -5.4 },
+  high: { boostDb: 12, trimDb: -7.2 },
+};
+
+/** The bass stage's drive while on: the limiter's 1/D and the boost's trim. */
+export const bassDriveGain = (level: ActiveEffectLevel): number =>
+  limiterDriveGain() * Math.pow(10, BASS_BOOST_LEVELS[level].trimDb / 20);
 
 /** The limiter's transfer function on a real level (1 = full scale). */
 export const softClip = (u: number): number => {

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BASS_BOOST_HZ,
   BASS_BOOST_LEVELS,
+  bassDriveGain,
   limiterDriveGain,
   EFFECT_LEVELS,
   echoTaps,
@@ -141,11 +142,14 @@ const lowShelf = (x: Float32Array, hz: number, gainDb: number) => {
   return { y, dcGain: (b0 + b1 + b2) / (1 + a1 + a2) };
 };
 
-/** The bass stage exactly as the graph wires it: shelf → 1/D → curve. */
-const bassStage = (x: Float32Array, level: ActiveEffectLevel) => {
+/** The bass stage exactly as the graph wires it: shelf → drive → curve. */
+const bassStage = (
+  x: Float32Array,
+  level: ActiveEffectLevel,
+  drive = bassDriveGain(level),
+) => {
   const { y } = lowShelf(x, BASS_BOOST_HZ, BASS_BOOST_LEVELS[level].boostDb);
   const curve = softClipCurve();
-  const drive = limiterDriveGain();
   const size = curve.length;
   // The library's `WaveShaper::processNone`, line for line.
   return y.map(sample => {
@@ -355,6 +359,28 @@ describe('bass boost — loud, never over', () => {
         BASS_BOOST_LEVELS[level].boostDb,
       );
       expect(db(dcGain)).toBeCloseTo(BASS_BOOST_LEVELS[level].boostDb, 1);
+    }
+  });
+
+  it('the limiter catches peaks, not the music', () => {
+    // Full-scale program through the stage: the share of samples the curve
+    // bends (above the knee). Untrimmed it was 14.4 / 25.3 / 39.5 % at Low /
+    // Medium / High — a saturator running constantly; trimmed, 2.9 / 3.8 /
+    // 5.4 % — a limiter catching peaks.
+    const bentShare = (out: Float32Array) => {
+      let bent = 0;
+      for (const v of out) if (Math.abs(v) > SOFT_CLIP_KNEE) bent += 1;
+      return bent / out.length;
+    };
+    const { pink } = signals();
+    const program = normalised(pink);
+    for (const level of ['low', 'medium', 'high'] as const) {
+      const trimmed = bentShare(bassStage(program, level));
+      const untrimmed = bentShare(
+        bassStage(program, level, limiterDriveGain()),
+      );
+      expect(trimmed).toBeLessThan(0.06);
+      expect(trimmed).toBeLessThan(untrimmed / 2.5);
     }
   });
 
