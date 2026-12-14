@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { AUTO_DJ_MODES, isAutoDjMode } from '@app/lib/autoDj/plan';
-import { rateLabel, RATE_STEP } from '@app/lib/player';
+import { RATE_RANGE, rateLabel, RATE_STEP } from '@app/lib/player';
 import {
   EFFECT_LEVELS,
   EQ_BANDS,
@@ -10,7 +10,6 @@ import {
   EQ_PRESETS,
   type EffectLevel,
 } from '@app/lib/shapeDsp';
-import { useRateRange } from '@app/lib/speedReward';
 
 import { prefersReducedMotion } from '../analyser';
 import { byHand, setAutoDjMode, useAutoDj } from '../autoDj';
@@ -180,8 +179,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
   const scopesLive = playing && !covered;
   const gains = usePlayer(s => s.gains);
   const rate = usePlayer(s => s.rate);
-  // 0.75–1.25×, or 0.5–1.5× once the platinum is earned (`speedReward`).
-  const rateRange = useRateRange();
+  const rateRange = RATE_RANGE;
   const keepPitch = usePlayer(s => s.keepPitch);
   const echo = usePlayer(s => s.echo);
   const nextRoom = usePlayer(s => s.nextRoom);

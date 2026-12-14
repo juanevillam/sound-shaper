@@ -32,8 +32,8 @@ export const useTrophyTriggers = () => {
   const listened = useListeningStore(state => state.seconds);
 
   // Shaping is "not default any more", whichever way you got there: a preset, a
-  // dragged band, the speed moved off 1×, Next Room switched on, or Echo
-  // switched on. Rate counts
+  // dragged band, the speed moved off 1×, Next Room, Echo, Reverb or Bass
+  // Boost switched on — or a Style, which only ever sets those. Rate counts
   // because this app already treats it as shaping everywhere else — the Shape
   // summary prints it beside the curve — so the trophy's own copy promises it.
   // It lives in the player store, not the shaper's, which is the only reason it
@@ -45,6 +45,8 @@ export const useTrophyTriggers = () => {
   const gains = useShaperStore(state => state.gains);
   const nextRoom = useShaperStore(state => state.nextRoom);
   const echo = useShaperStore(state => state.echo);
+  const reverb = useShaperStore(state => state.reverb);
+  const bass = useShaperStore(state => state.bass);
   const rate = usePlayerStore(state => state.rate);
 
   useEffect(() => {
@@ -59,9 +61,12 @@ export const useTrophyTriggers = () => {
       rate !== 1 ||
       nextRoom !== 'off' ||
       echo !== 'off' ||
+      reverb !== 'off' ||
+      bass !== 'off' ||
       gains.some(gain => gain !== 0);
     if (shaped) awardTrophy(TROPHY_IDS.firstShape);
   }, [
+    bass,
     clipsSaved,
     echo,
     gains,
@@ -70,6 +75,7 @@ export const useTrophyTriggers = () => {
     listened,
     nextRoom,
     rate,
+    reverb,
     sounds.length,
   ]);
 };

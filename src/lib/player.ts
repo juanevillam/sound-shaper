@@ -15,51 +15,34 @@ export const formatTime = (seconds: number): string => {
 };
 
 /**
- * THE SPEED RANGE IS NARROW AND FINELY STEPPED, AND BOTH HALVES ARE THE SAME
- * DECISION (Juan, 2026-09-16). It was 0.5×–1.5× in tenths, which spent most of
- * a slider's travel on the two ends nobody reaches for: at 0.5× a song is a
- * dirge and at 1.5× it is a chipmunk, so eight of the eleven stops were there
- * to be scrolled past. 0.75×–1.25× in twentieths keeps the same eleven stops
- * and spends all of them where the listening actually happens — 0.85×, 0.95×,
- * 1.1×, 1.25× — so the useful speeds are picked rather than aimed at.
+ * THE SPEED RANGE IS 0.5×–1.5× IN TWENTIETHS, FOR EVERYONE (Juan, 2026-12-14).
  *
- * THE RANGE IS SYMMETRIC AROUND 1× ON PURPOSE: the slider's midpoint is
- * "untouched", which is the one value a person has to be able to get back to
- * without reading the label.
+ * It has moved three times, and the history is the argument. 0.5×–1.5× in
+ * tenths shipped first; 2026-09-16 narrowed it to 0.75×–1.25× on the reading
+ * that the two ends are a dirge and a chipmunk nobody listens at; 2026-12-08
+ * gave the wide range back as the PLATINUM's reward. Styles (`lib/styles.ts`)
+ * settled it: Ultra Slowed lives at 0.65× and below, and slowed/sped-up edits
+ * are exactly the "unlistenable" ends — a feature locked behind every trophy
+ * limits the app rather than rewarding anyone. So the wide range is the
+ * default and the reward is gone.
  *
- * These live here rather than in either sheet because BOTH twins state them —
- * iOS's `(app)/shaper.tsx` and Android's `ShaperSheet.tsx` each carried their
- * own copy of all three, which is the drift `rateLabel` moved here to avoid.
+ * THE STEP STAYS 0.05, so the useful speeds are still picked rather than aimed
+ * at, and 1× is the exact midpoint (stop 10 of 20) — the one value a person
+ * has to be able to get back to without reading the label. 0.5–1.5 rather than
+ * 0.25–1.75 because it is the range the patched phase vocoder was signed off on
+ * by ear on hardware; nothing has listened to the stretcher further out.
+ *
+ * These live here rather than in either surface because BOTH state them — the
+ * iOS Shape sheet and the web's Shape panel — which is the drift `rateLabel`
+ * moved here to avoid. Auto DJ keeps its own 0.75–1.25 (`autoDj/set.ts`).
  */
-export const RATE_MIN = 0.75;
-export const RATE_MAX = 1.25;
+export const RATE_MIN = 0.5;
+export const RATE_MAX = 1.5;
 export const RATE_STEP = 0.05;
-
-/**
- * THE PLATINUM'S REWARD IS THE OLD RANGE BACK (Juan, 2026-12-08). Earning
- * every trophy widens the slider to 0.5×–1.5× — the range this app shipped
- * before 2026-09-16, and the one the patched phase vocoder was signed off on
- * by ear on hardware, so no new DSP territory is opened by the reward.
- * 0.25×–1.75× was the other candidate; it is also symmetric, but nothing has
- * listened to the stretcher out there yet.
- *
- * It keeps the base step, so 1× is still the slider's exact midpoint (stop 10
- * of 20) and every base stop is still a stop.
- */
-export const RATE_MIN_PLATINUM = 0.5;
-export const RATE_MAX_PLATINUM = 1.5;
 
 export type RateRange = { min: number; max: number };
 
-export const BASE_RATE_RANGE: RateRange = { min: RATE_MIN, max: RATE_MAX };
-export const PLATINUM_RATE_RANGE: RateRange = {
-  min: RATE_MIN_PLATINUM,
-  max: RATE_MAX_PLATINUM,
-};
-
-/** The range a person may set, by whether they hold the platinum. */
-export const rateRangeFor = (platinum: boolean): RateRange =>
-  platinum ? PLATINUM_RATE_RANGE : BASE_RATE_RANGE;
+export const RATE_RANGE: RateRange = { min: RATE_MIN, max: RATE_MAX };
 
 /**
  * A slider's raw value → the nearest stop, clamped to the range.
@@ -75,7 +58,7 @@ export const rateRangeFor = (platinum: boolean): RateRange =>
  */
 export const snapRate = (
   value: number,
-  range: RateRange = BASE_RATE_RANGE,
+  range: RateRange = RATE_RANGE,
 ): number => {
   const stepped = Math.round(value / RATE_STEP) * RATE_STEP;
   const clamped = Math.min(range.max, Math.max(range.min, stepped));
@@ -85,23 +68,23 @@ export const snapRate = (
 /**
  * THE iOS SLIDER RUNS ON STOP INDICES, NOT ON RATES (2026-10-10). SwiftUI's
  * `Slider` draws its tick marks natively when given a `step` (a sibling app's
- * Text Size slider shows them) — but at 0.75…1.25 by 0.05 the span is not a whole number
+ * Text Size slider shows them) — but at 0.75…1.25 by 0.05 the span was not a whole number
  * of steps in floating point (0.5 / 0.05 is 9.999…), and this slider drew
  * none. Index 0…`lastStop` by 1 is exact; the rate is derived from it.
  */
 export const lastStopOf = (range: RateRange): number =>
   Math.round((range.max - range.min) / RATE_STEP);
 
-export const RATE_LAST_STOP = lastStopOf(BASE_RATE_RANGE);
+export const RATE_LAST_STOP = lastStopOf(RATE_RANGE);
 
 export const rateToStop = (
   rate: number,
-  range: RateRange = BASE_RATE_RANGE,
+  range: RateRange = RATE_RANGE,
 ): number => Math.round((rate - range.min) / RATE_STEP);
 
 export const stopToRate = (
   stop: number,
-  range: RateRange = BASE_RATE_RANGE,
+  range: RateRange = RATE_RANGE,
 ): number => snapRate(range.min + Math.round(stop) * RATE_STEP, range);
 
 /** Playback-rate label, e.g. `1.25×` in English, `1,25×` in Spanish.

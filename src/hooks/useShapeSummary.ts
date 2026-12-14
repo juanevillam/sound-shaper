@@ -1,8 +1,9 @@
 import { useI18n } from '@/i18n';
 import { rateLabel } from '@/lib/player';
+import { isStyleId } from '@/lib/styles';
 import { useAutoDjStore } from '@/store/autoDj';
 import { usePlayerStore } from '@/store/player';
-import { presetLabel, useShaperStore } from '@/store/shaper';
+import { presetLabel, styleLabel, useShaperStore } from '@/store/shaper';
 
 /**
  * THE SHAPE CARD'S SUMMARY — one hook, two surfaces (the console's glass bar
@@ -17,8 +18,15 @@ import { presetLabel, useShaperStore } from '@/store/shaper';
  * word for the same idea. The full history lives where it was written,
  * against the console's bar in `PlayerSheet`'s git log.
  *
- * THE TERMS RUN IN THE SHAPE SHEET'S OWN ORDER — preset, speed, pitch, echo,
- * room — so the summary reads as a walk down the controls that produced it, and
+ * A STYLE SPEAKS FOR ITS OWN CONTROLS (2026-12-14). "Slowed + Reverb" is
+ * the whole statement of the speed, the pitch, the reverb and the bass boost it
+ * set, so while a Style holds those terms collapse into its name and the rest
+ * (preset, echo, room) still print beside it. A Style the person has since
+ * taken apart (`'custom'`) prints nothing of its own — its controls speak for
+ * themselves again.
+ *
+ * THE TERMS RUN IN THE SHAPE SHEET'S OWN ORDER — style, preset, speed, pitch,
+ * echo, reverb, bass boost, room — so the summary reads as a walk down the controls that produced it, and
  * adding one never re-orders the terms already there. That is also why Next
  * Room is last despite being the most audible of them: the alternative is a
  * summary whose word order depends on which options are active.
@@ -44,6 +52,9 @@ export function useShapeSummary(): string {
   const keepPitch = usePlayerStore(s => s.keepPitch);
   const nextRoom = useShaperStore(s => s.nextRoom);
   const echo = useShaperStore(s => s.echo);
+  const reverb = useShaperStore(s => s.reverb);
+  const bass = useShaperStore(s => s.bass);
+  const style = useShaperStore(s => s.style);
 
   // WHILE THE DJ MIXES, THE SUMMARY NAMES THE DJ. The shape under it changes
   // every few beats, and a summary that rewrote itself that often would be a
@@ -54,14 +65,19 @@ export function useShapeSummary(): string {
   const presetSummary =
     presetLabel(t, activePreset) ?? t('player.shape.custom');
 
+  const styled = isStyleId(style);
+
   return (
     [
+      styled ? styleLabel(t, style) : null,
       activePreset === 'flat' ? null : presetSummary,
-      rate === 1 ? null : rateLabel(rate, locale),
-      rate === 1 || keepPitch ? null : t('player.shape.pitchOff'),
+      styled || rate === 1 ? null : rateLabel(rate, locale),
+      styled || rate === 1 || keepPitch ? null : t('player.shape.pitchOff'),
       // The LABEL alone, not the level — the summary states WHICH controls
       // are off default, and the box it lives in has no room for amounts.
       echo === 'off' ? null : t('player.echo'),
+      styled || reverb === 'off' ? null : t('player.reverb'),
+      styled || bass === 'off' ? null : t('player.bassBoost'),
       nextRoom === 'off' ? null : t('player.nextRoom'),
     ]
       .filter(Boolean)

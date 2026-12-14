@@ -29,6 +29,8 @@ import {
 import { scrollSheetSection } from '@modules/audio-session';
 
 import {
+  bassBoostDb,
+  BassBoostScope,
   EchoScope,
   echoTapDb,
   eqExtremeDb,
@@ -36,6 +38,8 @@ import {
   formatSignedDb,
   nextRoom1kDb,
   NextRoomScope,
+  reverbDecayLabel,
+  ReverbScope,
   SCOPE_BLEED_X,
   SCOPE_HEIGHT,
 } from '@/components/player/ShapeScopesIos';
@@ -52,8 +56,20 @@ import {
   type EffectLevel,
 } from '@/lib/audioEngine';
 import { AUTO_DJ_MODES, isAutoDjMode, type DjFocus } from '@/lib/autoDj/plan';
-import { lastStopOf, rateLabel, rateToStop, stopToRate } from '@/lib/player';
-import { useRateRange } from '@/lib/speedReward';
+import {
+  lastStopOf,
+  RATE_RANGE,
+  rateLabel,
+  rateToStop,
+  stopToRate,
+} from '@/lib/player';
+import {
+  isStyleId,
+  isStyleIntensity,
+  STYLE_IDS,
+  STYLE_INTENSITIES,
+} from '@/lib/styles';
+import { knownBpm } from '@/lib/styleTempo';
 import { track } from '@/services/firebase/analytics';
 import { autoDjModeLabel, useAutoDjStore } from '@/store/autoDj';
 import { usePlayerStore } from '@/store/player';
@@ -62,6 +78,7 @@ import {
   EQ_PRESETS,
   levelLabel as shaperLevelLabel,
   presetLabel,
+  styleLabel,
   useShaperStore,
 } from '@/store/shaper';
 import { FormValueRowIos, SheetFormBodyIos } from '@/ui';
@@ -114,15 +131,20 @@ const FORM_CELL_INSET = 20;
 
 /** The Presets row's tag for a hand-shaped curve; never a real preset key. */
 const CUSTOM_TAG = 'custom';
+/** The Style row's tag for no Style; never a real Style id. */
+const ORIGINAL_TAG = 'original';
 
-/** 0-indexed `Form` section for each DJ focus target. */
+/**
+ * 0-indexed `Form` section for each DJ focus target. Style leads the sheet
+ * (section 0); Reverb and Bass Boost (6, 7) sit between Echo and Next Room.
+ */
 const DJ_FOCUS_SECTION: Record<DjFocus, number> = {
-  presets: 0,
-  eq: 1,
-  speed: 2,
-  keepPitch: 3,
-  echo: 4,
-  nextRoom: 5,
+  presets: 1,
+  eq: 2,
+  speed: 3,
+  keepPitch: 4,
+  echo: 5,
+  nextRoom: 8,
 };
 
 /**
@@ -269,8 +291,7 @@ function ShaperSheetScreen() {
   const playing = usePlayerStore(s => s.playing);
   const rate = usePlayerStore(s => s.rate);
   const setRate = usePlayerStore(s => s.setRate);
-  // 0.75–1.25×, or 0.5–1.5× once the platinum is earned (`speedReward`).
-  const rateRange = useRateRange();
+  const rateRange = RATE_RANGE;
   const keepPitch = usePlayerStore(s => s.keepPitch);
   const setKeepPitch = usePlayerStore(s => s.setKeepPitch);
 
@@ -282,6 +303,15 @@ function ShaperSheetScreen() {
   const setNextRoom = useShaperStore(s => s.setNextRoom);
   const echo = useShaperStore(s => s.echo);
   const setEcho = useShaperStore(s => s.setEcho);
+  const reverb = useShaperStore(s => s.reverb);
+  const setReverb = useShaperStore(s => s.setReverb);
+  const bass = useShaperStore(s => s.bass);
+  const setBass = useShaperStore(s => s.setBass);
+  const style = useShaperStore(s => s.style);
+  const styleIntensity = useShaperStore(s => s.styleIntensity);
+  const applyStyle = useShaperStore(s => s.applyStyle);
+  const setStyleIntensity = useShaperStore(s => s.setStyleIntensity);
+  const leaveStyle = useShaperStore(s => s.leaveStyle);
 
   const djOn = useAutoDjStore(s => s.on);
   const djMode = useAutoDjStore(s => s.mode);
@@ -312,6 +342,30 @@ function ShaperSheetScreen() {
       if (useAutoDjStore.getState().on) stopDj({ restore: false });
       action(...args);
     };
+
+  /**
+   * A CONTROL A STYLE OWNS, MOVED BY HAND, TAKES THE STYLE AWAY — the speed,
+   * the pitch switch, Reverb and Bass Boost. The row then reads Custom, the
+   * Presets row's own idiom for a curve dragged off its preset.
+   */
+  const ownedByStyle =
+    <A extends unknown[]>(action: (...args: A) => void) =>
+    (...args: A) => {
+      leaveStyle();
+      action(...args);
+    };
+
+  const pickStyle = (key: unknown) => {
+    if (key === ORIGINAL_TAG) {
+      byHand(applyStyle)(null);
+      return;
+    }
+    if (!isStyleId(key)) return;
+    const current = usePlayerStore.getState().current;
+    // The playing sound's tempo when it is already known, so the Style lands
+    // fitted; otherwise `StyleDirector` refits it the moment it is read.
+    byHand(applyStyle)(key, current ? knownBpm(current.id) : null);
+  };
 
   const djProgress = t('player.autoDjProgress')
     .replace('{ready}', String(djReady))
@@ -363,6 +417,51 @@ function ShaperSheetScreen() {
       {/* `fullHeight`: this route is `[1]` in `IOS_FORM_SHEETS`, and the body
           pulls back a different amount there — see `SheetFormBodyIos`. */}
       <SheetFormBodyIos fullHeight>
+        {/* STYLE LEADS THE SHEET (2026-12-14): the one-pick recipes. A menu
+          Picker, the Presets row's idiom, and — while a Style is on — its
+          Intensity as a second row in the same card. Custom is listed only
+          while it is true, exactly as the Presets row does it. */}
+        <Section
+          footer={<SwiftUIText>{t('player.style.description')}</SwiftUIText>}
+        >
+          <Picker
+            label={t('player.style.title')}
+            selection={style ?? ORIGINAL_TAG}
+            onSelectionChange={pickStyle}
+            modifiers={[pickerStyle('menu')]}
+          >
+            <SwiftUIText modifiers={[tag(ORIGINAL_TAG)]}>
+              {styleLabel(t, null)}
+            </SwiftUIText>
+            {STYLE_IDS.map(id => (
+              <SwiftUIText key={id} modifiers={[tag(id)]}>
+                {styleLabel(t, id)}
+              </SwiftUIText>
+            ))}
+            {style === 'custom' ? (
+              <SwiftUIText modifiers={[tag(CUSTOM_TAG)]}>
+                {styleLabel(t, 'custom')}
+              </SwiftUIText>
+            ) : null}
+          </Picker>
+          {isStyleId(style) ? (
+            <Picker
+              label={t('player.style.intensity')}
+              selection={styleIntensity}
+              onSelectionChange={key => {
+                if (isStyleIntensity(key)) byHand(setStyleIntensity)(key);
+              }}
+              modifiers={[pickerStyle('menu')]}
+            >
+              {STYLE_INTENSITIES.map(level => (
+                <SwiftUIText key={level} modifiers={[tag(level)]}>
+                  {levelLabel(level)}
+                </SwiftUIText>
+              ))}
+            </Picker>
+          ) : null}
+        </Section>
+
         {/* One row that says which preset is on and opens the list to change it,
           rather than six capsules competing for the eye — the Settings idiom. */}
         <Section>
@@ -510,7 +609,7 @@ function ShaperSheetScreen() {
             max={lastStopOf(rateRange)}
             step={1}
             onValueChange={value =>
-              byHand(setRate)(stopToRate(value, rateRange))
+              byHand(ownedByStyle(setRate))(stopToRate(value, rateRange))
             }
           />
         </Section>
@@ -524,7 +623,7 @@ function ShaperSheetScreen() {
           <Toggle
             isOn={keepPitch}
             label={t('player.keepPitch')}
-            onIsOnChange={byHand(setKeepPitch)}
+            onIsOnChange={byHand(ownedByStyle(setKeepPitch))}
             // GREEN, not the ink and not the accent — see `switchOn`. It
             // has to be stated because a SwiftUI `Toggle` takes the ambient
             // accent, and `SheetFormBodyIos` tints this whole Form `primary`
@@ -545,6 +644,38 @@ function ShaperSheetScreen() {
           activeColor={colors.onSurface}
           mutedColor={colors.onSurfaceMuted}
           onChange={key => byHand(setEcho)(asLevel(key))}
+          levelLabel={levelLabel}
+        />
+
+        <LevelPickerSection
+          label={t('player.reverb')}
+          footer={t('player.reverbDescription')}
+          value={reverb}
+          meta={reverb === 'off' ? null : reverbDecayLabel(reverb, locale)}
+          scope={
+            <ReverbScope level={reverb} playing={playing} width={scopeWidth} />
+          }
+          scopeWidth={scopeWidth}
+          activeColor={colors.onSurface}
+          mutedColor={colors.onSurfaceMuted}
+          onChange={key => byHand(ownedByStyle(setReverb))(asLevel(key))}
+          levelLabel={levelLabel}
+        />
+
+        <LevelPickerSection
+          label={t('player.bassBoost')}
+          footer={t('player.bassBoostDescription')}
+          value={bass}
+          meta={
+            bass === 'off' ? null : formatSignedDb(bassBoostDb(bass), locale)
+          }
+          scope={
+            <BassBoostScope level={bass} playing={playing} width={scopeWidth} />
+          }
+          scopeWidth={scopeWidth}
+          activeColor={colors.onSurface}
+          mutedColor={colors.onSurfaceMuted}
+          onChange={key => byHand(ownedByStyle(setBass))(asLevel(key))}
           levelLabel={levelLabel}
         />
 

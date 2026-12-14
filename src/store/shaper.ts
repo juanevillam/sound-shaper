@@ -3,6 +3,14 @@ import { create } from 'zustand';
 import { type TranslationKey } from '@/i18n';
 import { EQ_BANDS, audioEngine, type EffectLevel } from '@/lib/audioEngine';
 import { EQ_PRESETS } from '@/lib/shapeDsp';
+import {
+  DEFAULT_STYLE_INTENSITY,
+  styleSettings,
+  type StyleId,
+  type StyleIntensity,
+} from '@/lib/styles';
+
+import { usePlayerStore } from './player';
 
 // The user's sound-shaping settings — the UI's source of truth. Every setter
 // also pushes the change onto the live audio graph so it's heard immediately.
@@ -69,6 +77,33 @@ export const levelLabel = (
   }
 };
 
+/**
+ * A Style's label — the same arrangement as `presetLabel`, because the typed
+ * `t()` needs literal keys. `null` (no Style) reads Original, and `'custom'`
+ * (a Style whose controls were then moved by hand) reads Custom.
+ */
+export const styleLabel = (
+  t: (key: TranslationKey) => string,
+  style: StyleId | 'custom' | null,
+): string => {
+  switch (style) {
+    case 'slowed':
+      return t('player.style.slowed');
+    case 'slowedReverb':
+      return t('player.style.slowedReverb');
+    case 'ultraSlowed':
+      return t('player.style.ultraSlowed');
+    case 'spedUp':
+      return t('player.style.spedUp');
+    case 'bassBoosted':
+      return t('player.style.bassBoosted');
+    case 'custom':
+      return t('player.shape.custom');
+    default:
+      return t('player.style.original');
+  }
+};
+
 /** A band's gain as the Shape sheet prints it — signed, whole dB. */
 export const dbLabel = (db: number): string => (db > 0 ? `+${db}` : `${db}`);
 
@@ -95,6 +130,28 @@ type ShaperState = {
    * a rule you can only learn by watching it happen.
    */
   echo: EffectLevel;
+  /**
+   * Reverb — the room behind the sound, graded by level (`REVERB_LEVELS`). It
+   * shares Echo's convolver (`spaceImpulse`) and is as independent of it as
+   * Echo is of Next Room.
+   */
+  reverb: EffectLevel;
+  /** Bass Boost — a low shelf into a soft limiter (`BASS_BOOST_LEVELS`). */
+  bass: EffectLevel;
+  /**
+   * The Style the sound is in (`lib/styles.ts`): a named recipe that set the
+   * speed, the pitch switch, the reverb and the bass boost. `null` is no
+   * Style; `'custom'` is a Style whose controls were then moved by hand, so
+   * the row stops claiming a recipe the sound no longer follows.
+   */
+  style: StyleId | 'custom' | null;
+  /** How strong the Style is — kept across picks, like the Form's own rows. */
+  styleIntensity: StyleIntensity;
+  /**
+   * The tempo the current Style was last fitted to (`styleSettings`), so a
+   * change of intensity keeps the same song's fit.
+   */
+  styleBpm: number | null;
   setBandGain: (index: number, db: number) => void;
   applyPreset: (i18nKey: string) => void;
   /**
@@ -105,6 +162,22 @@ type ShaperState = {
   applyGains: (gains: number[]) => void;
   setNextRoom: (level: EffectLevel) => void;
   setEcho: (level: EffectLevel) => void;
+  setReverb: (level: EffectLevel) => void;
+  setBass: (level: EffectLevel) => void;
+  /**
+   * Put the sound in a Style — or back to Original with `null`, which returns
+   * every control a Style owns to its default. `bpm` is the playing sound's
+   * tempo when it is already known; `StyleDirector` refits it when it lands.
+   */
+  applyStyle: (style: StyleId | null, bpm?: number | null) => void;
+  setStyleIntensity: (intensity: StyleIntensity) => void;
+  /** The playing sound's tempo is known (or changed with the sound): refit. */
+  refitStyle: (bpm: number | null) => void;
+  /**
+   * A control a Style owns was moved by hand: the row reads Custom. Called by
+   * the Shape sheet's own handlers, never by the engine or the Auto DJ.
+   */
+  leaveStyle: () => void;
   /** Back to flat — sign-out and account wipe. See `reset` below. */
   reset: () => void;
 };
@@ -120,6 +193,11 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
   activePreset: 'flat',
   nextRoom: 'off',
   echo: 'off',
+  reverb: 'off',
+  bass: 'off',
+  style: null,
+  styleIntensity: DEFAULT_STYLE_INTENSITY,
+  styleBpm: null,
 
   setBandGain: (index, db) => {
     const gains = get().gains.slice();
@@ -137,6 +215,59 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
   setEcho: level => {
     set({ echo: level });
     audioEngine.setEcho(level);
+  },
+
+  setReverb: level => {
+    set({ reverb: level });
+    audioEngine.setReverb(level);
+  },
+
+  setBass: level => {
+    set({ bass: level });
+    audioEngine.setBass(level);
+  },
+
+  applyStyle: (style, bpm = null) => {
+    const player = usePlayerStore.getState();
+    if (style === null) {
+      // ORIGINAL: everything a Style owns, back to its default. Not the EQ,
+      // Echo or Next Room — no Style ever set those, so none may clear them.
+      set({ style: null, styleBpm: null });
+      if (player.rate !== 1) player.setRate(1);
+      if (!player.keepPitch) player.setKeepPitch(true);
+      if (get().reverb !== 'off') get().setReverb('off');
+      if (get().bass !== 'off') get().setBass('off');
+      return;
+    }
+    const settings = styleSettings(style, get().styleIntensity, bpm);
+    set({ style, styleBpm: bpm });
+    if (player.rate !== settings.rate) player.setRate(settings.rate);
+    if (player.keepPitch !== settings.keepPitch)
+      player.setKeepPitch(settings.keepPitch);
+    if (get().reverb !== settings.reverb) get().setReverb(settings.reverb);
+    if (get().bass !== settings.bass) get().setBass(settings.bass);
+  },
+
+  setStyleIntensity: intensity => {
+    set({ styleIntensity: intensity });
+    const { style, styleBpm } = get();
+    if (style !== null && style !== 'custom') get().applyStyle(style, styleBpm);
+  },
+
+  refitStyle: bpm => {
+    const { style, styleIntensity } = get();
+    if (style === null || style === 'custom') return;
+    set({ styleBpm: bpm });
+    // ONLY THE RATE MOVES: the tempo is all a refit knows about, and the rest
+    // of the recipe is already standing.
+    const { rate } = styleSettings(style, styleIntensity, bpm);
+    const player = usePlayerStore.getState();
+    if (player.rate !== rate) player.setRate(rate);
+  },
+
+  leaveStyle: () => {
+    const { style } = get();
+    if (style !== null && style !== 'custom') set({ style: 'custom' });
   },
 
   applyPreset: i18nKey => {
@@ -180,11 +311,21 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
    */
   reset: () => {
     const gains = flat();
-    set({ gains, activePreset: 'flat', nextRoom: 'off', echo: 'off' });
+    set({
+      gains,
+      activePreset: 'flat',
+      nextRoom: 'off',
+      echo: 'off',
+      reverb: 'off',
+      bass: 'off',
+      style: null,
+      styleIntensity: DEFAULT_STYLE_INTENSITY,
+      styleBpm: null,
+    });
     // `nextRoom` is passed EXPLICITLY, because `apply` leaves it alone when
     // omitted (a preset must not walk you out of the room). Reset is the one
     // caller that means both — it is the same user-scoping argument the curve
     // makes below, and the engine holds its own copy of this too.
-    audioEngine.apply(gains, 'off', 'off');
+    audioEngine.apply(gains, 'off', 'off', 'off', 'off');
   },
 }));

@@ -16,16 +16,20 @@ import { useAppTheme, withAlpha } from '@/core';
 import { sampleAudio, stepEnvelope } from '@/lib/analyser';
 import { coefficientsFor, magnitudeAt } from '@/lib/eqResponse';
 import {
+  BASS_BOOST_HZ,
+  BASS_BOOST_LEVELS,
   ECHO_LEVELS,
   EQ_BANDS,
   EQ_MAX_DB,
   NEXT_ROOM_LEVELS,
   NEXT_ROOM_SHELF_HZ,
+  REVERB_LEVELS,
   type EffectLevel,
 } from '@/lib/shapeDsp';
 
 /**
- * STUDIO PARAMETER SCOPES (iOS) — Equalizer, Echo, and Next Room.
+ * STUDIO PARAMETER SCOPES (iOS) — Equalizer, Echo, Reverb, Bass Boost and
+ * Next Room.
  *
  * Direct iOS twin of `web/src/ui/Scopes.tsx`:
  * - Single compact height (`SCOPE_HEIGHT = 38`) standardized across all three
@@ -281,6 +285,20 @@ export function nextRoom1kDb(level: EffectLevel): number {
 export function echoTapDb(level: EffectLevel): number {
   if (level === 'off') return 0;
   return 20 * Math.log10(ECHO_LEVELS[level].feedback);
+}
+
+/** Reverb's meta: the room's decay time, e.g. "2.4 s". */
+export function reverbDecayLabel(level: EffectLevel, locale = 'en'): string {
+  if (level === 'off') return '';
+  return `${new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(REVERB_LEVELS[level].rt60S)} s`;
+}
+
+/** Bass Boost's meta: the shelf's gain. */
+export function bassBoostDb(level: EffectLevel): number {
+  return level === 'off' ? 0 : BASS_BOOST_LEVELS[level].boostDb;
 }
 
 function ScopeBox({
@@ -988,6 +1006,271 @@ export function NextRoomScope({
                 strokeWidth={0.75}
               />
             ) : null}
+            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
+            {isDark && live ? (
+              <Path
+                d={line}
+                fill="none"
+                stroke="#B8DCFF"
+                strokeWidth={3.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.22}
+              />
+            ) : null}
+            <Path
+              d={line}
+              fill="none"
+              stroke={colors.onSurface}
+              strokeWidth={1.45}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={lineOpacity}
+            />
+          </>
+        );
+      }}
+    </ScopeBox>
+  );
+}
+
+// ── 4. Reverb: the room's decay — a dry spike, then the tail ─────────────
+
+const REVERB_SPANS = [4, 1, 1] as const;
+/** The scope's time axis: a little longer than the biggest room. */
+const REVERB_WINDOW_S = 3.6;
+
+export function ReverbScope({
+  level,
+  playing,
+  width,
+}: {
+  level: EffectLevel;
+  playing: boolean;
+  width: number;
+}) {
+  const { colors, scheme } = useAppTheme();
+  const isDark = scheme === 'dark';
+  const reduceMotion = useReducedMotion();
+  const active = level !== 'off';
+  const editAwake = useEditWake(level);
+  const engaged = playing || editAwake ? 1 : 0.85;
+  const rt60 = active ? REVERB_LEVELS[level].rt60S : 0.4;
+  const wet = active ? REVERB_LEVELS[level].wet : 0;
+  const { values, moving } = useGlide(
+    [rt60, wet, engaged],
+    REVERB_SPANS,
+    reduceMotion,
+  );
+  const [decayS, wetAmt, posture] = values;
+  const live = active && (playing || moving || editAwake);
+  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
+  const fillId = useSvgId('reverb-fill');
+
+  // The live trail fades at the room's own rate across the scope's window.
+  const decay = (6.9 * REVERB_WINDOW_S) / Math.max(0.2, decayS) / 2.4;
+  const decayRef = useRef(decay);
+  decayRef.current = decay;
+  const trailD = useLiveEchoTrail(
+    playing && active,
+    width,
+    DIVIDER_TOP_Y,
+    decayRef,
+    reduceMotion,
+  );
+
+  const edgeStopOpacity = isDark ? 0.14 : 0.08;
+  const midStopOpacity = isDark ? 0.015 : 0.01;
+  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
+  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
+
+  return (
+    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+      {w => {
+        const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
+        const lineSpan = lineFloor - LINE_PAD_Y;
+        const xStart = -WAVE_OVERSCAN_X;
+        const xEnd = w + WAVE_OVERSCAN_X;
+        const count = Math.max(64, Math.round((xEnd - xStart) / 2));
+        // The dry spike stands at the left edge at full height; the tail
+        // starts lower (its level is the wet amount) and falls 60 dB over
+        // the room's RT60, drawn on a dB axis so the decay reads as a slope.
+        const spikeX = Math.max(2, w * 0.02);
+        const tailTop = Math.min(1, 0.35 + 0.65 * wetAmt);
+        const pts: { x: number; y: number }[] = [
+          { x: xStart, y: lineFloor },
+          { x: spikeX - 1.5, y: lineFloor },
+          { x: spikeX, y: lineFloor - lineSpan * posture },
+          { x: spikeX + 1.5, y: lineFloor - lineSpan * tailTop * posture },
+        ];
+        for (let p = 0; p <= count; p += 1) {
+          const x = spikeX + 1.5 + (p / count) * (xEnd - spikeX - 1.5);
+          const t = ((x - spikeX) / Math.max(1, w)) * REVERB_WINDOW_S;
+          const db = (-60 * t) / Math.max(0.2, decayS);
+          const level = Math.max(0, 1 + db / 60);
+          pts.push({ x, y: lineFloor - lineSpan * tailTop * level * posture });
+        }
+
+        const line = polylinePath(pts);
+        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
+
+        return (
+          <>
+            <Defs>
+              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                <Stop
+                  offset="0%"
+                  stopColor={colors.onSurface}
+                  stopOpacity={edgeStopOpacity}
+                />
+                <Stop
+                  offset="100%"
+                  stopColor={colors.onSurface}
+                  stopOpacity={midStopOpacity}
+                />
+              </LinearGradient>
+            </Defs>
+            {trailD ? (
+              <Path
+                d={trailD}
+                fill={specFill}
+                stroke={specStroke}
+                strokeWidth={0.75}
+              />
+            ) : null}
+            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
+            {isDark && live ? (
+              <Path
+                d={line}
+                fill="none"
+                stroke="#B8DCFF"
+                strokeWidth={3.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.22}
+              />
+            ) : null}
+            <Path
+              d={line}
+              fill="none"
+              stroke={colors.onSurface}
+              strokeWidth={1.45}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={lineOpacity}
+            />
+          </>
+        );
+      }}
+    </ScopeBox>
+  );
+}
+
+// ── 5. Bass Boost: the low shelf rising + live spectrum ──────────────────
+
+const BASS_SPANS = [12, 1] as const;
+/** The scope's dB ceiling — the top boost, with a little air above it. */
+const BASS_TOP_DB = 14;
+const BASS_SHELF = { hz: BASS_BOOST_HZ, type: 'lowshelf' as const };
+
+export function BassBoostScope({
+  level,
+  playing,
+  width,
+}: {
+  level: EffectLevel;
+  playing: boolean;
+  width: number;
+}) {
+  const { colors, scheme } = useAppTheme();
+  const isDark = scheme === 'dark';
+  const reduceMotion = useReducedMotion();
+  const active = level !== 'off';
+  const editAwake = useEditWake(level);
+  const engaged = playing || editAwake ? 1 : 0;
+  const { values, moving } = useGlide(
+    [bassBoostDb(level), engaged],
+    BASS_SPANS,
+    reduceMotion,
+  );
+  const [boost, awake] = values;
+  const live = active && (playing || moving || editAwake);
+  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
+  const coefficients = [
+    coefficientsFor(BASS_SHELF, boost * (0.82 + 0.18 * awake), NYQUIST),
+  ];
+  const fillId = useSvgId('bass-fill');
+
+  const spectrumD = useLiveSpectrumPath(
+    playing,
+    width,
+    DIVIDER_TOP_Y,
+    SCOPE_HEIGHT * 0.78,
+    reduceMotion,
+  );
+
+  const edgeStopOpacity = isDark ? 0.14 : 0.08;
+  const midStopOpacity = isDark ? 0.015 : 0.01;
+  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
+  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
+
+  return (
+    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+      {w => {
+        const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
+        const y = (db: number) =>
+          lineFloor -
+          (Math.max(0, Math.min(BASS_TOP_DB, db)) / BASS_TOP_DB) *
+            (lineFloor - LINE_PAD_Y);
+
+        const points: { x: number; y: number }[] = [];
+        const xStart = -WAVE_OVERSCAN_X;
+        const xEnd = w + WAVE_OVERSCAN_X;
+        const count = Math.max(56, Math.round((xEnd - xStart) / 2.5));
+        for (let p = 0; p <= count; p += 1) {
+          const x = xStart + (p / count) * (xEnd - xStart);
+          const hz = hzAtX(x, w);
+          points.push({ x, y: y(responseDb(coefficients, hz)) });
+        }
+        const line = polylinePath(points);
+        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
+        const shelfX = freqX(BASS_BOOST_HZ, w);
+
+        return (
+          <>
+            <Defs>
+              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+                <Stop
+                  offset="0%"
+                  stopColor={colors.onSurface}
+                  stopOpacity={edgeStopOpacity}
+                />
+                <Stop
+                  offset="100%"
+                  stopColor={colors.onSurface}
+                  stopOpacity={midStopOpacity}
+                />
+              </LinearGradient>
+            </Defs>
+            {spectrumD ? (
+              <Path
+                d={spectrumD}
+                fill={specFill}
+                stroke={specStroke}
+                strokeWidth={0.75}
+              />
+            ) : null}
+            <Line
+              x1={shelfX}
+              x2={shelfX}
+              y1={-BLEED_TOP}
+              y2={DIVIDER_TOP_Y}
+              stroke={colors.listSeparator}
+              strokeWidth={0.75}
+              strokeDasharray="1.5, 2"
+            />
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
             {isDark && live ? (
               <Path

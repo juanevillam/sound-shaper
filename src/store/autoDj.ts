@@ -12,6 +12,7 @@ import {
   type DjFocus,
 } from '@/lib/autoDj/plan';
 import { type EffectLevel } from '@/lib/shapeDsp';
+import { type StyleId } from '@/lib/styles';
 import { setAutoDjProfileDoc } from '@/services/firebase/users';
 import { useAuthStore } from '@/store/auth';
 import { usePlayerStore } from '@/store/player';
@@ -47,6 +48,7 @@ type Snapshot = {
   echo: EffectLevel;
   rate: number;
   keepPitch: boolean;
+  style: StyleId | 'custom' | null;
 };
 
 /**
@@ -101,9 +103,9 @@ const persistProfile = (profile: AutoDjProfile) => {
 };
 
 const takeSnapshot = (): Snapshot => {
-  const { gains, nextRoom, echo } = useShaperStore.getState();
+  const { gains, nextRoom, echo, style } = useShaperStore.getState();
   const { rate, keepPitch } = usePlayerStore.getState();
-  return { gains: [...gains], nextRoom, echo, rate, keepPitch };
+  return { gains: [...gains], nextRoom, echo, rate, keepPitch, style };
 };
 
 export const useAutoDjStore = create<AutoDjState>()((set, get) => ({
@@ -122,6 +124,9 @@ export const useAutoDjStore = create<AutoDjState>()((set, get) => ({
       focus: null,
       snapshot: on && snapshot ? snapshot : takeSnapshot(),
     });
+    // The DJ moves the speed and the pitch from here on, so the sound is no
+    // longer the Style's recipe. Restoring the snapshot gives it back.
+    useShaperStore.getState().leaveStyle();
   },
 
   start: (mode = 'all') => {
@@ -141,6 +146,9 @@ export const useAutoDjStore = create<AutoDjState>()((set, get) => ({
     if (player.rate !== snapshot.rate) player.setRate(snapshot.rate);
     if (player.keepPitch !== snapshot.keepPitch)
       player.setKeepPitch(snapshot.keepPitch);
+    // The rate and pitch are the Style's own again, so its name comes back.
+    if (useShaperStore.getState().style !== snapshot.style)
+      useShaperStore.setState({ style: snapshot.style });
   },
 
   setStatus: status => set({ status }),

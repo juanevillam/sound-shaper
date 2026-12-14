@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { AudioEngine } from '@/components/player/AudioEngine';
 import { AutoDjDirector } from '@/components/player/AutoDjDirector';
 import { NowPlayingBridge } from '@/components/player/NowPlayingBridge';
+import { StyleDirector } from '@/components/player/StyleDirector';
 import { HeaderCloseButtonIos } from '@/components/ui/HeaderCloseButtonIos';
 import { useAppTheme } from '@/core';
 import { useIosSheetPresented } from '@/hooks/useIosSheetPresented';
@@ -18,13 +19,11 @@ import { useTrophyContent } from '@/hooks/useTrophyContent';
 import { useTrophyTriggers } from '@/hooks/useTrophyTriggers';
 import { type TranslationKey, useI18n } from '@/i18n';
 import { haptics } from '@/lib/haptics';
-import { PLATINUM_RATE_RANGE, rateLabel } from '@/lib/player';
 import { IOS_FORM_SHEETS, IOS_SHEET_SCREENS } from '@/lib/sheetRoutes';
-import { usePlatinumRewardNotice } from '@/lib/speedReward';
 import { playTrophySound, preloadTrophySounds } from '@/lib/trophySound';
 import { useAuthStore } from '@/store/auth';
 import { TrophyOverlay } from '@/trophies';
-import { makeGlassUnderlay, useSnackbar } from '@/ui';
+import { makeGlassUnderlay } from '@/ui';
 
 // iOS: the banner's surface is the portfolio's one floating-glass surface,
 // the same material Topper's unlock banner and this app's now-playing banner
@@ -59,26 +58,6 @@ function AuthenticatedSubscriptions() {
    * all. It rides the same snapshot the grid does; see `useOfflineMirror`.
    */
   useOfflineMirror();
-  /**
-   * THE PLATINUM'S REWARD IS SAID ONCE, AFTER ITS BANNER (Juan, 2026-12-08):
-   * the Shape sheet's speed slider now reaches 0.5× and 1.5×, and nothing on
-   * screen would tell anyone. `app`-scoped, because it is addressed to the
-   * person rather than to whatever surface happens to be on top.
-   */
-  const { t, locale } = useI18n();
-  const { showSnackbar } = useSnackbar();
-  usePlatinumRewardNotice(() =>
-    showSnackbar(
-      // The shared copy writes `{min}`, the web translator's syntax; i18n-js
-      // only fills `%{min}`, so it is resolved here, as `useTrophyContent`
-      // resolves `{count}`.
-      t('trophies.speedReward')
-        .replace('{min}', rateLabel(PLATINUM_RATE_RANGE.min, locale))
-        .replace('{max}', rateLabel(PLATINUM_RATE_RANGE.max, locale)),
-      undefined,
-      { scope: 'app' },
-    ),
-  );
   return null;
 }
 
@@ -209,6 +188,7 @@ export default function AppLayout() {
       {/* The Auto DJ's hand on the Shape controls — headless, beside the
           engine, so a mix keeps going with every sheet closed. */}
       <AutoDjDirector />
+      <StyleDirector />
       {/* Publishes the system Now Playing session, on BOTH platforms — iOS's
           Dynamic Island pill, Lock Screen player and Control Center card, and
           Android's MediaSession notification in the shade and on the lock

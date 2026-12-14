@@ -5,6 +5,7 @@ import { Image } from 'expo-image';
 import { forgetPrefetchedArt } from '@/hooks/useOfflineMirror';
 import { clearSongMaps } from '@/lib/autoDj/songMap';
 import { clearMirror } from '@/lib/offlineAudio';
+import { clearKnownBpms } from '@/lib/styleTempo';
 import {
   hydrateTrophyCounters,
   resetTrophyCounterSync,
@@ -104,6 +105,7 @@ export const useAuthListener = () => {
          */
         void clearWaveforms();
         void clearSongMaps();
+        clearKnownBpms();
         void Image.clearDiskCache().catch(() => {});
         void Image.clearMemoryCache().catch(() => {});
         clearUser({ sessionExpired: wasAuthedRef.current && !wasManual });

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  BASE_RATE_RANGE,
   formatTime,
-  lastStopOf,
-  PLATINUM_RATE_RANGE,
-  rateRangeFor,
   RATE_LAST_STOP,
   RATE_MAX,
   RATE_MIN,
@@ -33,15 +29,17 @@ describe('formatTime', () => {
 });
 
 describe('the rate stops', () => {
-  it('are eleven, 0.75 to 1.25', () => {
-    expect(RATE_LAST_STOP).toBe(10);
+  it('are twenty-one, 0.5 to 1.5, with 1× at the exact midpoint', () => {
+    expect(RATE_MIN).toBe(0.5);
+    expect(RATE_MAX).toBe(1.5);
+    expect(RATE_LAST_STOP).toBe(20);
+    expect(stopToRate(10)).toBe(1);
   });
 
   it('round-trip exactly through their indices', () => {
     for (let stop = 0; stop <= RATE_LAST_STOP; stop++)
       expect(rateToStop(stopToRate(stop))).toBe(stop);
     expect(stopToRate(0)).toBe(RATE_MIN);
-    expect(stopToRate(5)).toBe(1);
     expect(stopToRate(RATE_LAST_STOP)).toBe(RATE_MAX);
   });
 
@@ -50,55 +48,23 @@ describe('the rate stops', () => {
     expect(19 * 0.05).not.toBe(0.95);
     expect(snapRate(0.95)).toBe(0.95);
     expect(snapRate(0.7000000000000001 + 0.25)).toBe(0.95);
-    expect(stopToRate(4)).toBe(0.95);
+    expect(stopToRate(9)).toBe(0.95);
+    expect(stopToRate(3)).toBe(0.65);
     // `rate === 1` is what the trophy trigger and the shape summary test.
     expect(snapRate(0.9999999)).toBe(1);
-    expect(stopToRate(5) === 1).toBe(true);
+    expect(stopToRate(10) === 1).toBe(true);
   });
 
   it('snap to the nearest stop and clamp to the range', () => {
     expect(snapRate(1.07)).toBe(1.05);
     expect(snapRate(1.08)).toBe(1.1);
+    expect(snapRate(0.55)).toBe(0.55);
     expect(snapRate(0.1)).toBe(RATE_MIN);
     expect(snapRate(3)).toBe(RATE_MAX);
   });
 
   it('read a fractional slider index as its nearest stop', () => {
-    expect(stopToRate(4.6)).toBe(1);
-  });
-});
-
-describe("the platinum's wide range", () => {
-  it('is 0.5 to 1.5 for a platinum holder and the base range otherwise', () => {
-    expect(rateRangeFor(true)).toEqual({ min: 0.5, max: 1.5 });
-    expect(rateRangeFor(false)).toBe(BASE_RATE_RANGE);
-  });
-
-  it('keeps 1× at the exact midpoint of twenty-one stops', () => {
-    const range = PLATINUM_RATE_RANGE;
-    const last = lastStopOf(range);
-    expect(last).toBe(20);
-    expect(stopToRate(last / 2, range)).toBe(1);
-    for (let stop = 0; stop <= last; stop++)
-      expect(rateToStop(stopToRate(stop, range), range)).toBe(stop);
-    expect(stopToRate(0, range)).toBe(0.5);
-    expect(stopToRate(last, range)).toBe(1.5);
-  });
-
-  it('carries every base stop, so nothing set by hand is lost', () => {
-    for (let stop = 0; stop <= RATE_LAST_STOP; stop++) {
-      const rate = stopToRate(stop);
-      expect(
-        stopToRate(rateToStop(rate, PLATINUM_RATE_RANGE), PLATINUM_RATE_RANGE),
-      ).toBe(rate);
-    }
-  });
-
-  it('clamps to whichever range is passed', () => {
-    expect(snapRate(0.1, PLATINUM_RATE_RANGE)).toBe(0.5);
-    expect(snapRate(3, PLATINUM_RATE_RANGE)).toBe(1.5);
-    expect(snapRate(0.55, PLATINUM_RATE_RANGE)).toBe(0.55);
-    expect(snapRate(0.55)).toBe(RATE_MIN);
+    expect(stopToRate(9.6)).toBe(1);
   });
 });
 
