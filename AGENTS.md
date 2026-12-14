@@ -878,15 +878,13 @@ as a door swinging rather than a switch being thrown. (The low-pass version had
 to ramp FREQUENCY exponentially for the same reason, and then flip a filter type
 at the end of it.)
 
-**THERE IS NO REVERB, AND THAT IS A CONSTRAINT AS MUCH AS A TASTE.** A convolved
-room was built first and is gone for two reasons that agree. The taste one: on
-device it read as "a heavy concert" — reverb is the cue that says LARGE, and a
-flat is not large. The hard one is that react-native-audio-api 0.13.2 cannot fan
-a node out to two consumers (see `buildGraph`), and a wet/dry mix is nothing but
-a fan-out. Baking the dry path into the impulse response would dodge that, and is
-the door left open. **It is a SMALLER door now:** reverb was the missing distance
-cue the cutoff kept being pushed to compensate for, and the tilt supplies
-distance directly.
+**THERE IS REVERB NOW, AND IT IS NOT NEXT ROOM'S** (Juan, 2026-12-14: "i DO
+WANT reverb"). A convolved room was built for Next Room first and dropped: on
+device it read as "a heavy concert", because reverb says LARGE and a flat is not
+large. That verdict stands for Next Room, which still has none. Reverb came back
+as its OWN control, for the edits people know by name ("slowed + reverb"), where
+a large room is exactly what is wanted. See "Styles, Reverb and Bass Boost"
+below for how it gets past the no-fan-out limit.
 
 **MEASURED, NOT YET HEARD** (2026-09-22). Every number above is an offline model
 and a green `test/unit/shapeHeadroom.test.ts`, which now asserts the wall's
@@ -916,8 +914,18 @@ Pitch's label/supporting anatomy, with the level chips below it since
 2026-09-25 (see the levels note above). The DSP is shared and
 platform-independent; the row has not been walked on the A54.
 
-**PLAYBACK SPEED IS 0.75×–1.25× IN TWENTIETHS, AND THE RANGE AND THE STEP ARE
-ONE DECISION** (Juan, 2026-09-16). It was 0.5×–1.5× in tenths — eleven stops, of
+**PLAYBACK SPEED IS 0.5×–1.5× IN TWENTIETHS FOR EVERYONE** (Juan, 2026-12-14).
+The history below is how it got here: 0.5–1.5 in tenths, then 0.75–1.25 in
+twentieths, then the wide range as a platinum reward. Juan removed the reward
+because a feature locked behind every trophy limits the app; the wide range is
+the default and 1× is still the exact midpoint of 21 stops (`RATE_RANGE` in
+`lib/player.ts`). `lib/speedReward.ts` and `usePlatinumRewardNotice` are
+deleted, and the platinum's description no longer names a reward. The App Store
+screenshots and demo video show the old slider and must be retaken before the
+release. Auto DJ keeps its own 0.75–1.25.
+
+**THE OLD NOTE: 0.75×–1.25× IN TWENTIETHS, AND THE RANGE AND THE STEP ARE ONE
+DECISION** (Juan, 2026-09-16; superseded). It was 0.5×–1.5× in tenths — eleven stops, of
 which eight existed to be scrolled past: at 0.5× a song is a dirge and at 1.5× a
 chipmunk, and neither is a speed anybody listens at. Narrowing the range and
 halving the step keeps the SAME eleven stops and spends all of them where the
@@ -929,7 +937,8 @@ at.
 reading the label. That is also what rules out the literal 0.75–1.75 — it puts
 1× at a quarter of the travel.
 
-**THE PLATINUM GIVES THE OLD RANGE BACK** (Juan, 2026-12-08). Earning every
+**THE PLATINUM GAVE THE OLD RANGE BACK** (Juan, 2026-12-08; REMOVED 2026-12-14,
+see above). Earning every
 trophy widens the slider to **0.5×–1.5×** at the same 0.05 step — 21 stops, 1×
 still the exact midpoint — on iOS and the web alike, from one file:
 `lib/speedReward.ts` reads `awarded.platinum` off the trophy store, so the
@@ -1091,7 +1100,9 @@ curve on a `WaveShaperNode` would catch the residual, and the residual is real: 
 pathological one can still overshoot by ~1 dB. It was NOT built, because covering
 that tail with trim alone would cost ~4 dB of level on every shaped sound to
 protect against curves nobody sets. **Build the waveshaper before raising the
-margin.**
+margin.** (2026-12-14: a soft-clip `WaveShaperNode` now exists, but only behind
+Bass Boost and Reverb, where it is wired in while they are on. The EQ's own
+margin is unchanged; see "Styles, Reverb and Bass Boost".)
 
 **THE ENGINE IS SHARED BY BOTH TWINS.**
 `src/lib/audioEngine.ts`, `src/lib/eqResponse.ts` and `src/store/shaper.ts` carry
@@ -1121,6 +1132,59 @@ the account sheet and trophies to any of their UI states; the picker is the
 shared `StateLab`. While it is on, the real account deletion is REFUSED
 (`dev/deleteAccountGuard`) — turn the flag off to delete for real. THERE ARE NO
 FIXTURES and none are to be added.
+
+## Styles, Reverb and Bass Boost (2026-12-14)
+
+Juan asked for the edits people know from short videos — slowed, ultra slowed,
+sped up, bass boosted, reverb — as one pick each, instead of setting several
+controls by hand. **Built on iOS first; the web comes after it works there.**
+
+**STYLE LEADS THE SHAPE SHEET.** It is a menu Picker (the Presets row's idiom)
+with Original plus five Styles: Slowed, Slowed + Reverb, Ultra Slowed, Sped Up,
+Bass Boosted. While a Style is on, a second row in the same card sets its
+Intensity: Low, Medium or High. A Style is only a recipe for four controls the
+sheet already shows (speed, Preserve Pitch, Reverb, Bass Boost). The recipes are
+`lib/styles.ts`, with unit tests. Moving any of those four controls by hand
+turns the row to Custom, the Presets row's idiom for a curve dragged off its
+preset. Original puts those four back to default and leaves the EQ, Echo and
+Next Room alone, because no Style sets them.
+
+**THE SPEED FOLLOWS EACH SOUND'S TEMPO.** "Ultra slowed" at one fixed rate is
+too slow for a slow song and not slow enough for a fast one, so a speed Style
+leans its rate by `(115 / bpm)^0.35`, capped at ±15%, then snaps to the
+slider's stops. The tempo is the Auto DJ's song map (`autoDj/songMap.ts`), held
+in memory by `lib/styleTempo.ts`. `StyleDirector` (mounted beside
+`AutoDjDirector`) refits the rate when a new sound plays and reads the next
+sound's tempo ahead, so a skip usually lands already fitted. A sound with no
+steady pulse takes the plain rate. Switching the DJ on turns the Style to
+Custom; stopping it with restore brings the Style's name back.
+
+**ONE CONVOLVER CARRIES ECHO AND REVERB, BECAUSE NOTHING CAN FAN OUT.**
+react-native-audio-api 0.13.2 cannot send one node to two consumers, so a
+wet/dry mix is impossible. The dry path is baked into the impulse response
+instead: `spaceImpulse` is the echo taps convolved with (a unit spike plus a
+synthesized reverb tail). The tail is seeded noise with a 20 ms predelay,
+damping that sweeps from 9 kHz to 2 kHz, a 12 dB/oct cut at 200 Hz, and RT60
+1.6 / 2.4 / 3.2 s at wet 0.45 / 0.65 / 0.85. The trims (-3.5 / -4.5 / -5.5 dB)
+come from broadband material in `test/unit/spaceHeadroom.test.ts`. A held tone
+can still land on a peak in the random tail, so a soft limiter follows the
+convolver whenever Reverb is on.
+
+**BASS BOOST IS A LOW SHELF INTO A SOFT LIMITER.** The shelf is at 100 Hz, +6 /
++9 / +12 dB. A `WaveShaperNode` soft-clips above a 0.7 knee to a 0.98 ceiling,
+oversampled 2×, behind a 1/D drive gain. The library lets a WaveShaper take a
+non-null curve only ONCE, so the node is rebuilt whenever Bass Boost turns on,
+and is wired in only while it is on. Off is an exact bypass. Turning it on or
+off is a rewire under a short mute; changing the level only ramps the shelf.
+
+**THE SUMMARY AND THE TROPHY AGREE.** While a Style holds, the Shape summary
+prints its name in place of the speed, pitch, Reverb and Bass Boost terms. Under
+Custom or no Style, Reverb and Bass Boost print as their own terms. All of them
+count toward `useTrophyTriggers`' `shaped`.
+
+**MEASURED, NOT YET HEARD.** Every number above comes from offline models and
+green tests. Signing it off is a listening test on Juan's iPhone, in a Release
+build. Check the CPU there too: the High reverb is a 2.6 s convolution.
 
 ## Clips can repeat (2026-10-17)
 
@@ -1481,11 +1545,11 @@ Playback runs on **react-native-audio-api** (expo-audio left the
 project entirely on 2026-10-17; the microphone purpose string its plugin
 carried is now set by audio-api's own `iosMicrophonePermission`): a streaming
 `<Audio>` element routed through a Web-Audio shaping graph — an automatic
-headroom trim + 5 biquad EQ bands + the Next Room wall
-(`src/lib/audioEngine.ts`,
+headroom trim + 5 biquad EQ bands + Bass Boost + the Next Room wall + the
+Echo/Reverb convolver (`src/lib/audioEngine.ts`,
 `src/lib/eqResponse.ts`,
 `src/components/player/AudioEngine.tsx`, shaper settings in
-`src/store/shaper.ts`) — with playback speed 0.75–1.25× in twentieths, 0.5–1.5× with the platinum
+`src/store/shaper.ts`) — with playback speed 0.5–1.5× in twentieths
 (`RATE_MIN` / `RATE_MAX` / `RATE_STEP` in `src/lib/player.ts`), keep-pitch (ON by default,
 over a patched stretcher — see the stretcher note above), clips (personal
 replay bookmarks), and background playback via the plugin's media foreground
