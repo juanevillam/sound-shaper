@@ -1139,15 +1139,40 @@ Juan asked for the edits people know from short videos — slowed, ultra slowed,
 sped up, bass boosted, reverb — as one pick each, instead of setting several
 controls by hand. **Built on iOS first; the web comes after it works there.**
 
-**STYLE LEADS THE SHAPE SHEET.** It is a menu Picker (the Presets row's idiom)
-with Original plus five Styles: Slowed, Slowed + Reverb, Ultra Slowed, Sped Up,
-Bass Boosted. While a Style is on, a second row in the same card sets its
-Intensity: Low, Medium or High. A Style is only a recipe for four controls the
-sheet already shows (speed, Preserve Pitch, Reverb, Bass Boost). The recipes are
-`lib/styles.ts`, with unit tests. Moving any of those four controls by hand
-turns the row to Custom, the Presets row's idiom for a curve dragged off its
-preset. Original puts those four back to default and leaves the EQ, Echo and
-Next Room alone, because no Style sets them.
+**THE SHAPE SHEET IS AN INSPECTOR, AND IT DOES NOT MOVE** (Juan picked it
+from three mockups, 2026-12-14). Shape stays the one parent surface for every
+control, and the sheet is four cards that fit one iPhone screen:
+
+- **Style** — a menu Picker (the Presets row's idiom): Original plus Slowed,
+  Slowed + Reverb, Ultra Slowed, Sped Up, Bass Boosted. **Intensity** (Low,
+  Medium, High, segmented) always stands under it and is disabled while no
+  Style is on, so picking one adds no row.
+- **Playback Speed + Preserve Pitch** in one card, the value in the header.
+- **The inspector** — five tiles (EQ, Echo, Reverb, Bass, Room), each showing
+  its state without being opened (three level bars; the EQ a five-dot
+  sparkline), over ONE card at a fixed height for the selected tile: its live
+  scope, its control, and a description held to a two-line minimum. An
+  effect's control is a segmented Off/Low/Medium/High; the Equalizer's is its
+  own curve, dragged point by point (relative, 3pt per dB, band chosen at
+  touch-down) with the Presets menu under it. The header names the tile and
+  its value. VoiceOver gets the tiles as selected/unselected buttons and the
+  curve as five adjustables. `components/player/ShapeInspectorIos.tsx`.
+- **DJ Juan** — still here until it gets its own surface. While it mixes, the
+  inspector shows the tile it is moving; the native auto-scroll that did that
+  job (`scrollSheetSection`) is deleted with nothing left to scroll.
+
+Rejected on the way, so nobody rebuilds them: one long Form of every control
+(the scrolling Juan disliked), a sheet per effect (shipped for a day — too many
+sheets, each too big for one control), DisclosureGroup accordions (constant
+opening and closing, and every fold shifted the layout under the finger), and
+the EQ as its own `shaper-eq` sheet (deleted with `ShapeFormIos.tsx`).
+
+A Style is only a recipe for four controls the sheet already shows (speed,
+Preserve Pitch, Reverb, Bass Boost). The recipes are `lib/styles.ts`, with
+unit tests. Moving any of those four controls by hand turns the row to Custom,
+the Presets row's idiom for a curve dragged off its preset. Original puts
+those four back to default and leaves the EQ, Echo and Next Room alone,
+because no Style sets them.
 
 **THE SPEED FOLLOWS EACH SOUND'S TEMPO.** "Ultra slowed" at one fixed rate is
 too slow for a slow song and not slow enough for a fast one, so a speed Style
@@ -1172,7 +1197,11 @@ convolver whenever Reverb is on.
 
 **BASS BOOST IS A LOW SHELF INTO A SOFT LIMITER.** The shelf is at 100 Hz, +6 /
 +9 / +12 dB. A `WaveShaperNode` soft-clips above a 0.7 knee to a 0.98 ceiling,
-oversampled 2×, behind a 1/D drive gain. The library lets a WaveShaper take a
+oversampled 2×, behind a 1/D drive gain. The drive also takes a TRIM of 60 % of
+the boost (-3.6 / -5.4 / -7.2 dB): untrimmed, High bent 39.5 % of full-scale
+samples — a saturator running constantly, part of the "radio interference"
+under heavy shaping — and trimmed it bends 5.4 %, so the limiter only rounds
+peaks while the bottom still rises by the full amount against the rest. The library lets a WaveShaper take a
 non-null curve only ONCE, so the node is rebuilt whenever Bass Boost turns on,
 and is wired in only while it is on. Off is an exact bypass. Turning it on or
 off is a rewire under a short mute; changing the level only ramps the shelf.
@@ -1181,6 +1210,36 @@ off is a rewire under a short mute; changing the level only ramps the shelf.
 prints its name in place of the speed, pitch, Reverb and Bass Boost terms. Under
 Custom or no Style, Reverb and Bass Boost print as their own terms. All of them
 count toward `useTrophyTriggers`' `shaped`.
+
+**THE CRACKLE UNDER HEAVY SHAPING HAD THREE NATIVE CAUSES** (2026-12-14),
+all in the `react-native-audio-api` overlay and written up in its README: the
+stretcher's input queue grew without bound at any rate where `rate × 128` is
+not whole (exact accounting now, a constant 60 ms); the vocoder's 0.03 s
+interval smeared slow speeds (0.02 s now); and the convolver blocked the
+render thread on a normal-priority thread pool every quantum (inline now —
+the High reverb's arithmetic is 37 µs per channel per quantum).
+
+**PLAY AND PAUSE FADE, AND A PAUSED APP STOPS RENDERING.** `softPause` ramps
+a `gate` gain at the head of the graph to silence before pausing, and
+`softPlay` ramps it back up (a fade caught halfway turns around instead of
+restarting). One second after any pause the audio CONTEXT is suspended, and
+every play wakes it first (`audioEngine.ts`, `sleepContext` / `wakeContext`).
+Before that, a paused engine kept rendering silence, so iOS counted the app
+as still playing: other apps' "is something playing" checks saw us, and the
+native context stayed "running" after iOS had stopped the engine for an
+interruption — so a Lock Screen play resumed nothing. Suspend-then-resume is
+the only path that rebuilds an interrupted engine.
+
+**INTERRUPTIONS AND ROUTE CHANGES REACH THE STORE.** `useAudioSessionEvents`
+in `AudioEngine.tsx` turns on the library's interruption events and
+`activelyReclaimSession`. Began: the engine stops (`interrupted()`), the
+context sleeps at once and `playing` goes false, so the glyph matches what is
+heard. Ended with `shouldResume`: playback resumes only if it was playing
+when the interruption began. Headphones unplugged (`OldDeviceUnavailable`):
+pause, as Music does. A wake that fails sets `playing` false rather than
+leaving a playing glyph over silence. **Resuming after another app stops
+depends on that app ending its session with `notifyOthersOnDeactivation`** —
+iOS suspends a paused background app, so nothing of ours can poll for it.
 
 **MEASURED, NOT YET HEARD.** Every number above comes from offline models and
 green tests. Signing it off is a listening test on Juan's iPhone, in a Release
