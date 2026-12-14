@@ -511,8 +511,11 @@ size_t AudioFileSourceNode::renderWithWsolaPitchPreservation(
     DecoderData &incoming,
     int framesToProcess,
     float activeRate) {
-  const auto requestedInputFrames =
-      static_cast<size_t>(std::ceil(activeRate * static_cast<float>(framesToProcess)));
+  // SOUND SHAPER PATCH: exactly what the stretcher will consume, carry
+  // included — `ceil` over-fed it and the surplus queued without bound (see
+  // `WsolaTimeStretcher::getInputFramesFor`).
+  const size_t requestedInputFrames =
+      wsolaStretcher_.getInputFramesFor(static_cast<size_t>(framesToProcess), activeRate);
   const size_t bufferedInputFrames = wsolaStretcher_.getBufferedInputFrames();
   const size_t requiredInputFrames = wsolaStretcher_.getRequiredInputFrames();
   const size_t warmupFramesNeeded =
@@ -543,9 +546,11 @@ size_t AudioFileSourceNode::accumulateStretchInput(
     float activeRate,
     int framesToProcess,
     size_t minFramesNeeded) {
-  const size_t framesNeeded = std::max(
-      minFramesNeeded,
-      static_cast<size_t>(std::ceil(activeRate * static_cast<float>(framesToProcess))));
+  // SOUND SHAPER PATCH: a caller that states its need (the stretcher, which
+  // knows its own carry) gets exactly that; only the resampler takes `ceil`.
+  const size_t framesNeeded = minFramesNeeded > 0
+      ? minFramesNeeded
+      : static_cast<size_t>(std::ceil(activeRate * static_cast<float>(framesToProcess)));
 
   // The decoder delivers fixed-size chunks, so the final chunk may overshoot
   // framesNeeded by up to one chunk. Reserve that headroom to avoid writing

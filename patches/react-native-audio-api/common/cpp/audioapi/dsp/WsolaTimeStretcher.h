@@ -24,6 +24,11 @@ class WsolaTimeStretcher {
   [[nodiscard]] size_t getRequiredInputFrames() const;
   [[nodiscard]] size_t getBufferedInputFrames() const;
   [[nodiscard]] size_t getBufferedOutputFrames() const;
+  /// SOUND SHAPER: exactly the input frames the next `process()` call will
+  /// consume for `outputFrames` at `playbackRate`, fractional carry included.
+  /// A caller that delivers `ceil(rate * frames)` instead over-feeds by up to
+  /// one frame per quantum, and the surplus queues forever (see the .cpp).
+  [[nodiscard]] size_t getInputFramesFor(size_t outputFrames, float playbackRate) const;
 
   void process(
       const DSPAudioBuffer &input,

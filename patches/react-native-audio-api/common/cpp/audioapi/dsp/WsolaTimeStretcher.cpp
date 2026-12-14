@@ -51,8 +51,24 @@ WsolaTimeStretcher::~WsolaTimeStretcher() = default;
 void WsolaTimeStretcher::configure(size_t channels, float sampleRate) {
   impl_->channels = channels;
   impl_->sampleRate = sampleRate > 0.0f ? sampleRate : 44100.0f;
-  impl_->stretch.presetDefault(static_cast<int>(channels), impl_->sampleRate);
+  // SOUND SHAPER: the default preset's 120 ms block, but a new block every
+  // 20 ms instead of 30 (6× overlap instead of 4×). Measured offline at 0.5×,
+  // driven the way the node drives it: a two-tone residual of -43 dB → -56 dB
+  // with pitch kept and -38 dB → -67 dB transposing (pitch off), a click
+  // train's peak kept at 0.67 of the input instead of 0.48, and pre-echo
+  // -40 dB → -54 dB. The low rates were where the old interval left its
+  // warble — the "radio interference" Juan heard from 0.5× on. The worst
+  // 1024-frame callback stays under 0.5 ms on an M-class core.
+  impl_->stretch.configure(
+      static_cast<int>(channels),
+      static_cast<int>(impl_->sampleRate * 0.12f),
+      static_cast<int>(impl_->sampleRate * 0.02f));
   impl_->inputQueue.assign(channels, {});
+  // The queue holds look-ahead plus at most one quantum: reserve it once so
+  // the render thread never reallocates it.
+  for (auto &queue : impl_->inputQueue) {
+    queue.reserve(static_cast<size_t>(impl_->sampleRate * 0.5f));
+  }
   impl_->inPtrs.assign(channels, nullptr);
   impl_->outPtrs.assign(channels, nullptr);
   impl_->resetState();
@@ -68,6 +84,21 @@ size_t WsolaTimeStretcher::getRequiredInputFrames() const {
 
 size_t WsolaTimeStretcher::getBufferedInputFrames() const {
   return impl_->inputQueue.empty() ? 0 : impl_->inputQueue[0].size();
+}
+
+// SOUND SHAPER: the node used to deliver `ceil(rate * 128)` per quantum while
+// `process()` consumes `rate * 128` with a carry, so every rate whose product
+// is not whole over-fed by up to a frame per quantum and the queue never
+// stopped growing. Measured over 10 minutes: 2.9 s queued at 0.55×, 3.8 s at
+// 1.15×, 4.7 s at Auto DJ's 1.0001× — sound lagging the playhead by that
+// much, and a memmove and an occasional reallocation of a growing buffer on
+// the render thread every quantum. Asking here keeps it at the look-ahead.
+size_t WsolaTimeStretcher::getInputFramesFor(size_t outputFrames, float playbackRate) const {
+  if (playbackRate <= 0.0f) {
+    return 0;
+  }
+  return static_cast<size_t>(
+      static_cast<double>(playbackRate) * static_cast<double>(outputFrames) + impl_->inputCarry);
 }
 
 size_t WsolaTimeStretcher::getBufferedOutputFrames() const {

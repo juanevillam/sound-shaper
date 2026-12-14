@@ -1,8 +1,10 @@
-# react-native-audio-api — music-grade Preserve Pitch, speed changes that don't drop audio, and a now-playing artwork that can be CLEARED
+# react-native-audio-api — music-grade Preserve Pitch, speed changes that don't drop audio, crackle-free heavy shaping, and a now-playing artwork that can be CLEARED
 
-Three changes. The first two are both about the time-stretcher (its sound, and
-how it is switched); the third is a plain defect in the now-playing surface and
-has its own section at the end.
+Four changes. The first two are both about the time-stretcher (its sound, and
+how it is switched); the third is the crackle under heavy shaping (the
+stretcher's input accounting and the convolver's threads, 2026-12-14); the
+fourth is a plain defect in the now-playing surface and has its own section at
+the end.
 
 > **iOS ONLY since 2026-11-04.** Sound Shaper has no Android build any more, so
 > the overlay's two Android files (`AudioPlayer.cpp`'s stream mode and
@@ -95,7 +97,10 @@ Juan confirmed by ear on the A54 the same day.
 - `common/cpp/audioapi/dsp/signalsmith/**` — vendored MIT headers, licenses
   alongside.
 - `common/cpp/audioapi/core/sources/AudioFileSourceNode.cpp` — speed and
-  Preserve Pitch changes no longer drop audio (2026-11-04, below).
+  Preserve Pitch changes no longer drop audio (2026-11-04, below), and it
+  feeds the stretcher the exact frame count it consumes (2026-12-14).
+- `common/cpp/audioapi/core/effects/ConvolverNode.cpp` — convolution runs
+  inline on the render thread (2026-12-14, below).
 
 ## Speed and pitch changes that don't eat words (2026-11-04)
 
@@ -117,7 +122,48 @@ resampler, and a source that has ever left 1× keeps the ~120 ms stretcher
 latency until it is reloaded. Auto DJ nudges the rate to 1.0001 so it is always
 on the stretcher and never switches mid-set (`AudioEngine.tsx`).
 
-## The third change: a now-playing artwork nothing could clear
+## The crackle under heavy shaping (2026-12-14)
+
+Juan heard "radio interference" under heavy shaping, and first noticed it when
+0.5× arrived — before Reverb existed. Three causes, each measured offline with
+harnesses built on this overlay's own C++:
+
+- **The stretcher's input queue grew without bound.** `AudioFileSourceNode`
+  pulled `ceil(rate × 128)` source frames per quantum while the stretcher
+  consumed exactly `rate × 128` — at any rate where that is not a whole number
+  (0.55×, 0.85×, 1.15×, and the Auto DJ's 1.0001×) the extra frame piled up
+  every quantum. After ten minutes: 2.9 s queued at 0.55×, 1.0 s at 0.85×,
+  3.8 s at 1.15×, 4.7 s at 1.0001×; every push and pop moved that whole
+  backlog. `WsolaTimeStretcher::getInputFramesFor()` now returns the exact
+  count the fractional carry will take, and `AudioFileSourceNode` asks it in
+  both places it used `ceil`. The queue holds a constant 2880 frames (60 ms)
+  at every rate.
+- **The vocoder's interval was too coarse for slow speeds.** At 0.5× each
+  0.03 s hop is stretched to 0.06 s, which smears transients and leaves a
+  rough, grainy floor under held tones. `configure()` takes a 0.12 s block at
+  a **0.02 s** interval instead of `presetDefault`'s 0.03. Two-tone purity
+  residual at 0.5×: −43.0 → −55.5 dB with pitch kept, −37.8 → −66.8 dB with
+  pitch off; click-train pre-echo −40.3 → −54.2 dB. Cost: 1.5× the FFTs,
+  measured well inside budget (worst 1024-frame callback under 2 ms against
+  21.3 ms). Rejected neighbours: 0.12/0.015 (no better, dearer), 0.16/0.02
+  and 0.2/0.025 (purer tones, worse pre-echo), 0.1/0.04 (−24 dB).
+- **The convolver waited on a thread pool from the render thread.** Upstream
+  `ConvolverNode::performConvolution` schedules one task per channel on a
+  normal-priority `ThreadPool` and blocks the real-time thread on
+  `threadPool_->wait()` every 128-frame quantum — a priority inversion: any
+  scheduling delay of those workers is a missed deadline, heard as a crackle.
+  The arithmetic itself is 37 µs per channel per quantum for the 2.56 s High
+  reverb (960 partitions), so `core/effects/ConvolverNode.cpp` runs the
+  convolvers inline on the render thread. The pool is still constructed and
+  simply receives no work.
+
+The fourth contributor was in the app, not the library: High Bass Boost
+handed +12 dB of shelf straight to a soft clipper with a 0.7 knee, so on
+full-scale material it bent 39.5 % of all samples — constant saturation.
+`BASS_BOOST_LEVELS[*].trimDb` (`src/lib/shapeDsp.ts`) pre-trims the stage by
+60 % of its boost: 5.4 % bent at High.
+
+## The fourth change: a now-playing artwork nothing could clear
 
 **The defect.** Play a sound with a cover, then one without, and the Dynamic
 Island / Lock Screen / Control Center (iOS) and the shade and lock-screen media
@@ -218,7 +264,9 @@ there, delete that file from the overlay; if only one is,
 missing. Nothing else in either file is ours, so a rebase is a re-apply of the
 blocks marked `PATCH:`. For `AudioFileSourceNode.cpp`, re-apply the three
 changes above to the new upstream file, or delete it from the overlay if
-upstream has stopped draining the stretcher on a mode switch. For the stretcher: diff the new version's
+upstream has stopped draining the stretcher on a mode switch. For
+`ConvolverNode.cpp`, delete it if upstream no longer waits on a thread pool
+from `processNode`; otherwise re-apply the inline `performConvolution`. For the stretcher: diff the new version's
 `WsolaTimeStretcher.{h,cpp}` against 0.13.2's (if upstream's stretcher grew a
 music-grade path, retire this patch — that is the preferred outcome), re-check
 the call sites listed above for API drift, then update `patch.json`. The
