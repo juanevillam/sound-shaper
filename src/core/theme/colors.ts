@@ -119,6 +119,9 @@ export function withAlpha(color: string, alpha: number): string {
 }
 
 /**
+ * iOS 26's values (systemBlue and systemRed moved then), read from UIKit on
+ * iOS 27.2.
+ *
  * iOS palette built from Apple's UIKit semantic and system colors (HIG), so the
  * app reads native on iOS instead of inheriting Google's Material baseline.
  * Surfaces map to the grouped-background ramp, text to label/secondaryLabel,
@@ -142,10 +145,10 @@ export const IOS_COLORS: Record<'light' | 'dark', AppColors> = {
     onSurfaceMuted: '#3C3C4399',
     border: '#C6C6C8',
     listSeparator: '#E8E8E8',
-    primary: '#007AFF',
-    accentFill: '#007AFF',
+    primary: '#0088FF',
+    accentFill: '#0088FF',
     onPrimary: '#FFFFFF',
-    danger: '#FF3B30',
+    danger: '#FF383C',
     switchOn: '#34C759', // systemGreen, light
     primaryContainer: '#CCE4FF',
     onPrimaryContainer: '#00428C',
@@ -164,10 +167,10 @@ export const IOS_COLORS: Record<'light' | 'dark', AppColors> = {
     onSurfaceMuted: '#EBEBF599',
     border: '#38383A',
     listSeparator: '#38383B',
-    primary: '#0A84FF',
-    accentFill: '#0A84FF',
+    primary: '#0091FF',
+    accentFill: '#0091FF',
     onPrimary: '#FFFFFF',
-    danger: '#FF453A',
+    danger: '#FF4245',
     switchOn: '#30D158', // systemGreen, dark
     primaryContainer: '#0D3A66',
     onPrimaryContainer: '#A8CFFF',
