@@ -100,7 +100,8 @@ Juan confirmed by ear on the A54 the same day.
   Preserve Pitch changes no longer drop audio (2026-11-04, below), and it
   feeds the stretcher the exact frame count it consumes (2026-12-14).
 - `common/cpp/audioapi/core/effects/ConvolverNode.cpp` — convolution runs
-  inline on the render thread (2026-12-14, below).
+  inline on the render thread (2026-12-14, below), and an input that comes
+  back cancels the ring-out (2026-12-15, below).
 
 ## Speed and pitch changes that don't eat words (2026-11-04)
 
@@ -156,6 +157,21 @@ harnesses built on this overlay's own C++:
   reverb (960 partitions), so `core/effects/ConvolverNode.cpp` runs the
   convolvers inline on the render thread. The pool is still constructed and
   simply receives no work.
+
+- **A replugged input never cancelled the convolver's ring-out**
+  (2026-12-15). When its last input is disabled, `onInputDisabled` sets
+  `signalledToStop_` so the tail can ring out; upstream clears it only after
+  the tail ends and the node has called `disable()`. Disabling cascades: an
+  upstream rewire (Bass Boost or 8D switched on or off, which unplugs a stretch
+  of the chain for a moment) disabled every node after it, including the
+  convolver, and plugging back in re-enabled them — but left the flag set. A
+  few seconds later the convolver disabled itself, every node after it went
+  dark, the destination stopped pulling the source, and playback froze with
+  the transport still playing. Reproduced on the simulator on the first try
+  (Reverb High, then Bass Boost on). `processNode` now clears the flag while
+  any input is enabled. The app also rewires make-before-break, so the chain
+  is never unplugged in the first place. `DelayNode` has the same flaw; the app
+  uses no delay node.
 
 The fourth contributor was in the app, not the library: High Bass Boost
 handed +12 dB of shelf straight to a soft clipper with a 0.7 knee, so on
@@ -265,8 +281,10 @@ missing. Nothing else in either file is ours, so a rebase is a re-apply of the
 blocks marked `PATCH:`. For `AudioFileSourceNode.cpp`, re-apply the three
 changes above to the new upstream file, or delete it from the overlay if
 upstream has stopped draining the stretcher on a mode switch. For
-`ConvolverNode.cpp`, delete it if upstream no longer waits on a thread pool
-from `processNode`; otherwise re-apply the inline `performConvolution`. For the stretcher: diff the new version's
+`ConvolverNode.cpp`, delete it only if upstream no longer waits on a thread
+pool from `processNode` AND clears `signalledToStop_` when an input comes back;
+otherwise re-apply whichever of the two blocks marked `PATCH:` is still
+missing. For the stretcher: diff the new version's
 `WsolaTimeStretcher.{h,cpp}` against 0.13.2's (if upstream's stretcher grew a
 music-grade path, retire this patch — that is the preferred outcome), re-check
 the call sites listed above for API drift, then update `patch.json`. The

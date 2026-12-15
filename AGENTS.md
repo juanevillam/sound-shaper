@@ -1259,6 +1259,18 @@ interval smeared slow speeds (0.02 s now); and the convolver blocked the
 render thread on a normal-priority thread pool every quantum (inline now —
 the High reverb's arithmetic is 37 µs per channel per quantum).
 
+**STACKING COULD FREEZE PLAYBACK, AND EVERY REWIRE IS MAKE-BEFORE-BREAK NOW**
+(Juan, 2026-12-15: "it stays on play, but it doesn't advance"). Switching Bass
+Boost or 8D unplugged a stretch of the chain for a moment, and in 0.13.2 a node
+that loses its last input disables itself and everything after it. A convolver
+(Echo or Reverb) took that as its cue to ring out and stop, the replug never
+cancelled it, and a few seconds later it disabled the rest of the chain: the
+destination stopped pulling the source, so the position froze under a playing
+transport until a new sound built a new graph. Reproduced on the simulator on
+the first try (Reverb High, then Bass Boost on). `rewireSpan` in
+`audioEngine.ts` connects the new path before removing the old one, and the
+overlay's `ConvolverNode.cpp` clears the ring-out flag when an input comes back.
+
 **PLAY AND PAUSE FADE, AND A PAUSED APP STOPS RENDERING.** `softPause` ramps
 a `gate` gain at the head of the graph to silence before pausing, and
 `softPlay` ramps it back up (a fade caught halfway turns around instead of

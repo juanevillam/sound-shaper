@@ -97,6 +97,16 @@ std::shared_ptr<DSPAudioBuffer> ConvolverNode::processNode(
     printf(
         "[AUDIOAPI WARN] convolver requires 128 buffer size for each render quantum, otherwise quality of convolution is very poor\n");
   }
+  // PATCH: an input that came back cancels the ring-out. `onInputDisabled`
+  // sets `signalledToStop_` when the last input goes quiet, and upstream only
+  // clears it once the tail has run out and the node has disabled itself — so
+  // an upstream rewire (a node unplugged and replugged a few quanta later)
+  // still disabled this convolver mid-playback, and with it every node after
+  // it: the destination stopped pulling the source, and playback froze with
+  // the transport still "playing" (Sound Shaper, 2026-12-15).
+  if (signalledToStop_ && numberOfEnabledInputNodes_ > 0) {
+    signalledToStop_ = false;
+  }
   if (signalledToStop_) {
     if (remainingSegments_ > 0) {
       remainingSegments_--;

@@ -408,6 +408,52 @@ const pushSettings = (immediate: boolean): void => {
   applyEightD(immediate, at);
 };
 
+/** A stage that sits between two fixed nodes: one node, or a head…tail run. */
+type Span = AudioNode | { head: AudioNode; tail: AudioNode } | null;
+
+/**
+ * Swap what sits between `from` and `to` — `oldSpan` out, `newSpan` in, null
+ * meaning a direct wire — MAKE BEFORE BREAK: the new path is connected first
+ * and the old one removed after, so `to` never loses its last input.
+ *
+ * WHY THE ORDER IS THE FIX. In 0.13.2 a node whose last enabled input goes
+ * away DISABLES itself, and that cascades down the chain to the destination.
+ * Break-before-make did exactly that for a quantum on every Bass Boost, 8D or
+ * space rewire, and a convolver further down took the cascade as its cue to
+ * ring out and stop — a flag the replug never cleared — so a few seconds
+ * later it disabled the rest of the chain for good: the destination stopped
+ * pulling the source and playback froze with the transport still playing
+ * (Juan, 2026-12-15: "it stays on play, but it doesn't advance"). The overlay
+ * now clears that flag too (`ConvolverNode.cpp`); this keeps the chain from
+ * ever going dark. Both paths overlap only under the rewire's own mute.
+ */
+const rewireSpan = (
+  from: AudioNode,
+  to: AudioNode,
+  oldSpan: Span,
+  newSpan: Span,
+): void => {
+  const ends = (span: Span) =>
+    span === null ? null : 'head' in span ? span : { head: span, tail: span };
+  const before = ends(oldSpan);
+  const after = ends(newSpan);
+  // Direct to direct: nothing to swap — and connect-then-disconnect would
+  // CUT the wire, since connecting an existing edge is a no-op.
+  if (!before && !after) return;
+  if (after) {
+    after.tail.connect(to);
+    from.connect(after.head);
+  } else {
+    from.connect(to);
+  }
+  if (before) {
+    from.disconnect(before.head);
+    before.tail.disconnect(to);
+  } else {
+    from.disconnect(to);
+  }
+};
+
 type Orbit = {
   mono: GainNode;
   orbit: StereoPannerNode;
@@ -494,6 +540,12 @@ const applyEightD = (immediate: boolean, at: number): void => {
   const wantOn = level !== 'off';
   if (wiredOn === wantOn) {
     graph.eightDLevel = level;
+    // A rewire cancelled mid-mute (off → on → off inside the gap) left the
+    // trim on its way to zero: bring it back, or the sound stays silent.
+    const trimGain = graph.orbitTrim.gain;
+    trimGain.cancelScheduledValues(at);
+    trimGain.setValueAtTime(trimGain.value, at);
+    trimGain.linearRampToValueAtTime(1, at + EIGHT_D_FADE_SECONDS);
     if (level === 'off' || !graph.orbitLfo || !graph.orbitDepth) return;
     const spec = EIGHT_D_LEVELS[level];
     setOrbitRate(graph.orbitLfo, 1 / spec.periodSeconds, at);
@@ -521,26 +573,21 @@ const applyEightD = (immediate: boolean, at: number): void => {
       if (generation !== eightDGeneration || !graph || !context) return;
       const { wallTrim, orbitTrim } = graph;
       let next: Orbit | null = null;
+      const old = {
+        mono: graph.orbitMono,
+        orbit: graph.orbit,
+        lfo: graph.orbitLfo,
+        depth: graph.orbitDepth,
+      };
       try {
-        if (graph.orbitMono && graph.orbit) {
-          wallTrim.disconnect(graph.orbitMono);
-          graph.orbit.disconnect(orbitTrim);
-        } else {
-          wallTrim.disconnect(orbitTrim);
-        }
-        dropOrbit({
-          mono: graph.orbitMono,
-          orbit: graph.orbit,
-          lfo: graph.orbitLfo,
-          depth: graph.orbitDepth,
-        });
-        if (level !== 'off') {
-          next = createOrbit(context, level);
-          wallTrim.connect(next.mono);
-          next.orbit.connect(orbitTrim);
-        } else {
-          wallTrim.connect(orbitTrim);
-        }
+        next = level !== 'off' ? createOrbit(context, level) : null;
+        rewireSpan(
+          wallTrim,
+          orbitTrim,
+          old.mono && old.orbit ? { head: old.mono, tail: old.orbit } : null,
+          next ? { head: next.mono, tail: next.orbit } : null,
+        );
+        dropOrbit(old);
       } catch {
         return;
       }
@@ -643,33 +690,12 @@ const applySpace = (immediate: boolean, at: number): void => {
       } = graph;
       let space: ConvolverNode | null = null;
       let limiter: WaveShaperNode | null = null;
+      // MAKE BEFORE BREAK — see `rewireSpan`.
       try {
-        if (oldSpace) {
-          orbitTrim.disconnect(oldSpace);
-          oldSpace.disconnect(spaceTrim);
-        } else {
-          orbitTrim.disconnect(spaceTrim);
-        }
-        if (oldLimiter) {
-          spaceTrim.disconnect(oldLimiter);
-          oldLimiter.disconnect(fade);
-        } else {
-          spaceTrim.disconnect(fade);
-        }
         space = createSpace(context, echo, reverb);
-        if (space) {
-          orbitTrim.connect(space);
-          space.connect(spaceTrim);
-        } else {
-          orbitTrim.connect(spaceTrim);
-        }
-        if (reverb !== 'off') {
-          limiter = createLimiter(context);
-          spaceTrim.connect(limiter);
-          limiter.connect(fade);
-        } else {
-          spaceTrim.connect(fade);
-        }
+        rewireSpan(orbitTrim, spaceTrim, oldSpace, space);
+        limiter = reverb !== 'off' ? createLimiter(context) : null;
+        rewireSpan(spaceTrim, fade, oldLimiter, limiter);
       } catch {
         // The graph was torn down under us; the next build wires it correctly.
         return;
@@ -749,19 +775,8 @@ const applyBass = (immediate: boolean, at: number): void => {
       const next = walls[0];
       let shaper: WaveShaperNode | null = null;
       try {
-        if (oldShaper) {
-          bassDrive.disconnect(oldShaper);
-          oldShaper.disconnect(next);
-        } else {
-          bassDrive.disconnect(next);
-        }
-        if (wantOn) {
-          shaper = createLimiter(context);
-          bassDrive.connect(shaper);
-          shaper.connect(next);
-        } else {
-          bassDrive.connect(next);
-        }
+        shaper = wantOn ? createLimiter(context) : null;
+        rewireSpan(bassDrive, next, oldShaper, shaper);
       } catch {
         return;
       }
