@@ -87,6 +87,13 @@ export const translations = {
       bassBoost: 'Bass Boost',
       bassBoostDescription:
         'Raises the low end and makes the sound heavier and louder.',
+      // 8D AUDIO (2026-12-14): the edit's own name, which is why it is not
+      // reworded — like the Styles, people search for it by this name.
+      eightD: '8D Audio',
+      eightDDescription:
+        'Moves the sound slowly around your head. Best with headphones.',
+      // A lap's length, for the inspector's header — "8 s per lap".
+      eightDLap: '{seconds} s per lap',
       // STYLES (2026-12-14): the edits people know by name, one pick each.
       // The names are the edits' own, which is why they are not reworded.
       style: {
@@ -96,10 +103,8 @@ export const translations = {
           "Applies a familiar edit in one step. Its speed follows each sound's tempo.",
         original: 'Original',
         slowed: 'Slowed',
-        slowedReverb: 'Slowed + Reverb',
         ultraSlowed: 'Ultra Slowed',
         spedUp: 'Sped Up',
-        bassBoosted: 'Bass Boosted',
       },
       // DJ JUAN (2026-11-04, renamed 2026-11-08).
       autoDj: 'DJ Juan',
@@ -124,6 +129,7 @@ export const translations = {
           echo: 'Echo',
           reverb: 'Reverb',
           bassBoost: 'Bass',
+          eightD: '8D',
           nextRoom: 'Room',
         },
         // ONE level vocabulary for both graded effects (Echo, Next Room) — a
@@ -525,6 +531,10 @@ export const translations = {
       bassBoost: 'Refuerzo de graves',
       bassBoostDescription:
         'Sube los graves y hace que el sonido sea más pesado y más fuerte.',
+      eightD: 'Audio 8D',
+      eightDDescription:
+        'Mueve el sonido lentamente alrededor de tu cabeza. Mejor con auriculares.',
+      eightDLap: '{seconds} s por vuelta',
       style: {
         title: 'Estilo',
         intensity: 'Intensidad',
@@ -532,10 +542,8 @@ export const translations = {
           'Aplica una edición conocida en un solo paso. Su velocidad sigue el tempo de cada sonido.',
         original: 'Original',
         slowed: 'Ralentizado',
-        slowedReverb: 'Ralentizado + reverb',
         ultraSlowed: 'Ultra ralentizado',
         spedUp: 'Acelerado',
-        bassBoosted: 'Graves potenciados',
       },
       autoDj: 'DJ Juan',
       autoDjDescription:
@@ -558,6 +566,7 @@ export const translations = {
           echo: 'Eco',
           reverb: 'Reverb',
           bassBoost: 'Graves',
+          eightD: '8D',
           nextRoom: 'Contigua',
         },
         levels: {
@@ -914,16 +923,17 @@ export const translations = {
       reverbDescription: '让声音置身于宽敞柔和的空间，余音在其后回荡。',
       bassBoost: '低音增强',
       bassBoostDescription: '提升低频，让声音更厚重、更响亮。',
+      eightD: '8D 音频',
+      eightDDescription: '让声音缓缓环绕你的头部。戴耳机效果最佳。',
+      eightDLap: '每圈 {seconds} 秒',
       style: {
         title: '风格',
         intensity: '强度',
         description: '一步套用常见的改编效果。速度会跟随每个音频的节奏。',
         original: '原声',
         slowed: '慢速',
-        slowedReverb: '慢速＋混响',
         ultraSlowed: '超慢速',
         spedUp: '加速',
-        bassBoosted: '重低音',
       },
       autoDj: 'DJ Juan',
       autoDjDescription: '跟随节拍混音当前音频或整个资料库，每次都不同。',
@@ -945,6 +955,7 @@ export const translations = {
           echo: '回声',
           reverb: '混响',
           bassBoost: '低音',
+          eightD: '8D',
           nextRoom: '隔壁',
         },
         levels: {

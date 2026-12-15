@@ -18,15 +18,15 @@ import { presetLabel, styleLabel, useShaperStore } from '@/store/shaper';
  * word for the same idea. The full history lives where it was written,
  * against the console's bar in `PlayerSheet`'s git log.
  *
- * A STYLE SPEAKS FOR ITS OWN CONTROLS (2026-12-14). "Slowed + Reverb" is
- * the whole statement of the speed, the pitch, the reverb and the bass boost it
- * set, so while a Style holds those terms collapse into its name and the rest
- * (preset, echo, room) still print beside it. A Style the person has since
- * taken apart (`'custom'`) prints nothing of its own — its controls speak for
- * themselves again.
+ * A STYLE SPEAKS FOR ITS OWN CONTROLS (2026-12-14). "Ultra Slowed" is the
+ * whole statement of the speed and the pitch it set, so while a Style holds
+ * those two terms collapse into its name. Every add-on still prints beside it,
+ * because add-ons stack: "Ultra Slowed · Reverb · 8D Audio" is the edit's
+ * name. A Style the person has since taken apart (`'custom'`) prints nothing
+ * of its own — its controls speak for themselves again.
  *
  * THE TERMS RUN IN THE SHAPE SHEET'S OWN ORDER — style, preset, speed, pitch,
- * echo, reverb, bass boost, room — so the summary reads as a walk down the controls that produced it, and
+ * echo, reverb, bass boost, 8D, room — so the summary reads as a walk down the controls that produced it, and
  * adding one never re-orders the terms already there. That is also why Next
  * Room is last despite being the most audible of them: the alternative is a
  * summary whose word order depends on which options are active.
@@ -54,6 +54,7 @@ export function useShapeSummary(): string {
   const echo = useShaperStore(s => s.echo);
   const reverb = useShaperStore(s => s.reverb);
   const bass = useShaperStore(s => s.bass);
+  const eightD = useShaperStore(s => s.eightD);
   const style = useShaperStore(s => s.style);
 
   // WHILE THE DJ MIXES, THE SUMMARY NAMES THE DJ. The shape under it changes
@@ -76,8 +77,11 @@ export function useShapeSummary(): string {
       // The LABEL alone, not the level — the summary states WHICH controls
       // are off default, and the box it lives in has no room for amounts.
       echo === 'off' ? null : t('player.echo'),
-      styled || reverb === 'off' ? null : t('player.reverb'),
-      styled || bass === 'off' ? null : t('player.bassBoost'),
+      // THE ADD-ONS PRINT UNDER A STYLE TOO — they stack on it, so "Ultra
+      // Slowed · Reverb" is the edit's whole name.
+      reverb === 'off' ? null : t('player.reverb'),
+      bass === 'off' ? null : t('player.bassBoost'),
+      eightD === 'off' ? null : t('player.eightD'),
       nextRoom === 'off' ? null : t('player.nextRoom'),
     ]
       .filter(Boolean)

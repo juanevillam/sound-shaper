@@ -1,11 +1,12 @@
 /**
- * The four graded effects the Shape sheet lists as rows, each opening the
- * `shaper-effect` sheet. In the sheet's order, which is also the summary's.
+ * The graded add-ons the Shape inspector lists as tiles after the Equalizer —
+ * each stacks on any Style. In the sheet's order, which is also the summary's.
  */
 export const SHAPE_EFFECTS = [
   'echo',
   'reverb',
   'bassBoost',
+  'eightD',
   'nextRoom',
 ] as const;
 export type ShapeEffect = (typeof SHAPE_EFFECTS)[number];

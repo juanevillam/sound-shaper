@@ -47,6 +47,7 @@ export const useTrophyTriggers = () => {
   const echo = useShaperStore(state => state.echo);
   const reverb = useShaperStore(state => state.reverb);
   const bass = useShaperStore(state => state.bass);
+  const eightD = useShaperStore(state => state.eightD);
   const rate = usePlayerStore(state => state.rate);
 
   useEffect(() => {
@@ -63,11 +64,13 @@ export const useTrophyTriggers = () => {
       echo !== 'off' ||
       reverb !== 'off' ||
       bass !== 'off' ||
+      eightD !== 'off' ||
       gains.some(gain => gain !== 0);
     if (shaped) awardTrophy(TROPHY_IDS.firstShape);
   }, [
     bass,
     clipsSaved,
+    eightD,
     echo,
     gains,
     hasSettled,

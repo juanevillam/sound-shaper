@@ -883,7 +883,7 @@ WANT reverb"). A convolved room was built for Next Room first and dropped: on
 device it read as "a heavy concert", because reverb says LARGE and a flat is not
 large. That verdict stands for Next Room, which still has none. Reverb came back
 as its OWN control, for the edits people know by name ("slowed + reverb"), where
-a large room is exactly what is wanted. See "Styles, Reverb and Bass Boost"
+a large room is exactly what is wanted. See "Styles, Reverb, Bass Boost and 8D"
 below for how it gets past the no-fan-out limit.
 
 **MEASURED, NOT YET HEARD** (2026-09-22). Every number above is an offline model
@@ -1102,7 +1102,7 @@ that tail with trim alone would cost ~4 dB of level on every shaped sound to
 protect against curves nobody sets. **Build the waveshaper before raising the
 margin.** (2026-12-14: a soft-clip `WaveShaperNode` now exists, but only behind
 Bass Boost and Reverb, where it is wired in while they are on. The EQ's own
-margin is unchanged; see "Styles, Reverb and Bass Boost".)
+margin is unchanged; see "Styles, Reverb, Bass Boost and 8D".)
 
 **THE ENGINE IS SHARED BY BOTH TWINS.**
 `src/lib/audioEngine.ts`, `src/lib/eqResponse.ts` and `src/store/shaper.ts` carry
@@ -1133,23 +1133,34 @@ shared `StateLab`. While it is on, the real account deletion is REFUSED
 (`dev/deleteAccountGuard`) — turn the flag off to delete for real. THERE ARE NO
 FIXTURES and none are to be added.
 
-## Styles, Reverb and Bass Boost (2026-12-14)
+## Styles, Reverb, Bass Boost and 8D (2026-12-14)
 
 Juan asked for the edits people know from short videos — slowed, ultra slowed,
 sped up, bass boosted, reverb — as one pick each, instead of setting several
 controls by hand. **Built on iOS first; the web comes after it works there.**
+
+**A STYLE IS THE SPEED EDIT, AND THE ADD-ONS STACK ON IT** (Juan, the same
+day: "make them stack"). The names people use are a speed edit plus add-ons —
+"slowed + reverb", "sped up + reverb", "ultra slowed + bass boosted", 8D over
+any of them — so the Styles are Slowed, Ultra Slowed and Sped Up and set only
+the speed and Preserve Pitch. Reverb, Bass Boost, 8D Audio, Echo and Next
+Room are add-ons, each combining with any Style and with each other. Slowed +
+Reverb and Bass Boosted shipped as Styles for part of a day, owning the reverb
+and the bass, so adding Reverb to Sped Up turned the row to Custom; both went
+when the add-ons became free to stack. Nightcore and daycore are Sped Up and
+Slowed under other names, so they are not listed twice.
 
 **THE SHAPE SHEET IS AN INSPECTOR, AND IT DOES NOT MOVE** (Juan picked it
 from three mockups, 2026-12-14). Shape stays the one parent surface for every
 control, and the sheet is four cards that fit one iPhone screen:
 
 - **Style** — a menu Picker (the Presets row's idiom): Original plus Slowed,
-  Slowed + Reverb, Ultra Slowed, Sped Up, Bass Boosted. **Intensity** (Low,
+  Ultra Slowed, Sped Up. **Intensity** (Low,
   Medium, High, segmented) appears under it only while a Style is on. It
   first stood there always, disabled under Original, and Juan rejected that:
   a greyed-out row of levels is clutter, and the one row it adds is the cost.
 - **Playback Speed + Preserve Pitch** in one card, the value in the header.
-- **The inspector** — five tiles (EQ, Echo, Reverb, Bass, Room), each saying
+- **The inspector** — six tiles (EQ, Echo, Reverb, Bass, 8D, Room), each saying
   its state in words under its name (the level; the EQ's preset, or its peak
   in dB when shaped by hand), muted at the default and in ink otherwise.
   Drawn gauges were tried first — three level bars, and a five-dot sparkline
@@ -1175,12 +1186,12 @@ sheets, each too big for one control), DisclosureGroup accordions (constant
 opening and closing, and every fold shifted the layout under the finger), and
 the EQ as its own `shaper-eq` sheet (deleted with `ShapeFormIos.tsx`).
 
-A Style is only a recipe for four controls the sheet already shows (speed,
-Preserve Pitch, Reverb, Bass Boost). The recipes are `lib/styles.ts`, with
-unit tests. Moving any of those four controls by hand turns the row to Custom,
-the Presets row's idiom for a curve dragged off its preset. Original puts
-those four back to default and leaves the EQ, Echo and Next Room alone,
-because no Style sets them.
+A Style is only a recipe for two controls the sheet already shows (speed and
+Preserve Pitch, which every recipe turns off: the lowered voice of "slowed" is
+the pitch moving with the speed). The recipes are `lib/styles.ts`, with unit
+tests. Moving either by hand turns the row to Custom, the Presets row's idiom
+for a curve dragged off its preset; moving an add-on never does. Original puts
+the speed and pitch back and leaves every add-on and the EQ alone.
 
 **THE SPEED FOLLOWS EACH SOUND'S TEMPO.** "Ultra slowed" at one fixed rate is
 too slow for a slow song and not slow enough for a fast one, so a speed Style
@@ -1214,10 +1225,31 @@ non-null curve only ONCE, so the node is rebuilt whenever Bass Boost turns on,
 and is wired in only while it is on. Off is an exact bypass. Turning it on or
 off is a rewire under a short mute; changing the level only ramps the shelf.
 
+**8D AUDIO CIRCLES THE SOUND AROUND THE HEAD.** A `StereoPannerNode` whose
+`pan` is driven by a sine `OscillatorNode` through a depth gain (the library
+sums a node connected to an `AudioParam` into its value). Low laps every 12 s
+at 0.6 of the width, Medium 8 s at 0.85, High 5 s at full width. **The panner
+only ever sees mono**: a 1-channel `explicit` gain downmixes first ((L + R) / 2),
+because the panner's STEREO path folds the far channel into the near one at
+full weight — +6 dB over full scale at a hard pan on a near-mono master — while
+its mono path is equal-power and can never exceed its input
+(`test/unit/eightD.test.ts`). The cost is the original stereo image, which 8D
+replaces anyway, and about 3 dB of level in the centre of the lap; no make-up,
+because at a hard pan one ear already carries the whole downmix. The stage sits
+after the wall and before the space, so reverb reflects around the moving
+source. Like Bass Boost it exists only while on: turning it on or off is a
+rewire under a 60 ms mute of `orbitTrim`, and the oscillator is built fresh each
+time (it only advances while pulled, so one left standing would freeze
+mid-lap). A level change steps the LFO's rate (continuous in position) and
+ramps the width. The 8D scope draws the pan over the last 12 s as a trace, read
+from the engine's own phase bookkeeping (`audioEngine.orbitState()`), so the
+picture follows what is heard. Six tiles across a 393pt screen took the tile
+value down to Caption 2 (11/13) and the gap to 5.
+
 **THE SUMMARY AND THE TROPHY AGREE.** While a Style holds, the Shape summary
-prints its name in place of the speed, pitch, Reverb and Bass Boost terms. Under
-Custom or no Style, Reverb and Bass Boost print as their own terms. All of them
-count toward `useTrophyTriggers`' `shaped`.
+prints its name in place of the speed and pitch terms; every add-on prints
+beside it, Style or not. All of them count toward `useTrophyTriggers`'
+`shaped`.
 
 **THE CRACKLE UNDER HEAVY SHAPING HAD THREE NATIVE CAUSES** (2026-12-14),
 all in the `react-native-audio-api` overlay and written up in its README: the

@@ -5,7 +5,6 @@ import {
   REFERENCE_BPM,
   STYLE_IDS,
   STYLE_INTENSITIES,
-  styleFollowsTempo,
   styleSettings,
   tempoLean,
   TEMPO_LEAN_MAX,
@@ -50,7 +49,7 @@ describe('styles', () => {
   });
 
   it('more intensity is always more of the edit', () => {
-    for (const style of ['slowed', 'slowedReverb', 'ultraSlowed'] as const) {
+    for (const style of ['slowed', 'ultraSlowed'] as const) {
       const [low, medium, high] = STYLE_INTENSITIES.map(
         i => styleSettings(style, i, REFERENCE_BPM).rate,
       );
@@ -64,23 +63,15 @@ describe('styles', () => {
     expect(medium).toBeLessThan(high);
   });
 
-  it('each recipe writes the controls its name promises', () => {
-    expect(styleSettings('slowed', 'low')).toMatchObject({
-      keepPitch: false,
-      reverb: 'off',
-      bass: 'off',
-    });
-    expect(styleSettings('slowedReverb', 'high').reverb).toBe('high');
-    expect(styleSettings('ultraSlowed', 'medium').reverb).toBe('medium');
-    expect(styleSettings('bassBoosted', 'high')).toEqual({
-      rate: 1,
-      keepPitch: true,
-      reverb: 'off',
-      bass: 'high',
-    });
-    // Bass Boosted does not move the speed, so it never waits on a tempo.
-    expect(styleSettings('bassBoosted', 'high', 170).rate).toBe(1);
-    expect(styleFollowsTempo('bassBoosted')).toBe(false);
-    expect(styleFollowsTempo('slowed')).toBe(true);
+  it('a Style owns the speed and the pitch switch, and nothing else', () => {
+    // The add-ons (Reverb, Bass Boost, 8D, Echo, Next Room) stack on any
+    // Style, so no recipe may carry one.
+    for (const style of STYLE_IDS)
+      expect(Object.keys(styleSettings(style, 'high')).sort()).toEqual([
+        'keepPitch',
+        'rate',
+      ]);
+    expect(styleSettings('slowed', 'low').keepPitch).toBe(false);
+    expect(styleSettings('spedUp', 'high').keepPitch).toBe(false);
   });
 });

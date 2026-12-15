@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { isStyleId, styleFollowsTempo } from '@/lib/styles';
+import { isStyleId } from '@/lib/styles';
 import { knownBpm, resolveBpm } from '@/lib/styleTempo';
 import { usePlayerStore } from '@/store/player';
 import { useShaperStore } from '@/store/shaper';
@@ -21,7 +21,7 @@ export function StyleDirector() {
   const currentId = usePlayerStore(s => s.current?.id ?? null);
 
   useEffect(() => {
-    if (!currentId || !isStyleId(style) || !styleFollowsTempo(style)) return;
+    if (!currentId || !isStyleId(style)) return;
     const { current, queue } = usePlayerStore.getState();
     if (!current) return;
 

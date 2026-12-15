@@ -7,7 +7,9 @@ import {
   type AudioTagHandle,
   type BiquadFilterNode,
   type ConvolverNode,
-  type GainNode,
+  GainNode,
+  type OscillatorNode,
+  type StereoPannerNode,
   type WaveShaperNode,
 } from 'react-native-audio-api';
 
@@ -17,6 +19,10 @@ import {
   BASS_BOOST_LEVELS,
   BASS_FADE_SECONDS,
   BASS_REWIRE_GAP_MS,
+  EIGHT_D_DEPTH_RAMP_SECONDS,
+  EIGHT_D_FADE_SECONDS,
+  EIGHT_D_LEVELS,
+  EIGHT_D_REWIRE_GAP_MS,
   bassDriveGain,
   ECHO_FADE_SECONDS,
   ECHO_REWIRE_GAP_MS,
@@ -28,6 +34,7 @@ import {
   softClipCurve,
   spaceImpulse,
   spaceTrimDb,
+  type ActiveEffectLevel,
   type EffectLevel,
 } from './shapeDsp';
 
@@ -48,14 +55,16 @@ export {
 // `buildGraph` on load; this module holds the graph nodes and applies the
 // shaper settings (which live in the shaper store) to them live.
 //
-//   mediaSource → trim → band₀ … bandₙ → bassShelf → bassDrive → [bassShaper]
-//     → wall₀ wall₁ wall₂ → wallTrim → [space (convolver)] → spaceTrim
-//     → [spaceLimiter] → fade → analyser → destination
+//   mediaSource → gate → trim → band₀ … bandₙ → bassShelf → bassDrive
+//     → [bassShaper] → wall₀ wall₁ wall₂ → wallTrim → [orbitMono → orbit]
+//     → orbitTrim → [space (convolver)] → spaceTrim → [spaceLimiter] → fade
+//     → analyser → destination
 //
 // The bracketed nodes exist only while their effect is on: the bass boost's
-// soft clipper, the space's convolver (echo and reverb folded into one
-// response — see `spaceImpulse`) and the limiter that follows it while reverb
-// is on. Off is ABSENCE for all three — see `applySpace` for why.
+// soft clipper, 8D's mono downmix and panner, the space's convolver (echo and
+// reverb folded into one response — see `spaceImpulse`) and the limiter that
+// follows it while reverb is on. Off is ABSENCE for all of them — see
+// `applySpace` for why.
 //
 // Band gains are in dB (Web Audio biquad `gain` is dB for peaking/shelf). The
 // trim is a linear gain converted from dB, and it is DERIVED, never chosen —
@@ -158,6 +167,25 @@ type Graph = {
   walls: BiquadFilterNode[];
   /** The wall's own headroom, unity while it is off. */
   wallTrim: GainNode;
+  /**
+   * 8D's stage, null while it is off: a 1-channel 'explicit' gain that
+   * downmixes to mono, and the panner whose `pan` the LFO drives. See
+   * `EIGHT_D_LEVELS` for why the panner must only ever see mono.
+   */
+  orbitMono: GainNode | null;
+  orbit: StereoPannerNode | null;
+  /**
+   * The LFO — a sine at one lap per period — and its width (the depth). Built
+   * fresh with the panner: an oscillator only advances while something pulls
+   * it, so one left standing while 8D is off would freeze mid-lap and the
+   * phase bookkeeping below would drift from what the ears hear.
+   */
+  orbitLfo: OscillatorNode | null;
+  orbitDepth: GainNode | null;
+  /** After the 8D slot always; it carries the mute its rewire happens under. */
+  orbitTrim: GainNode;
+  /** The level 8D is WIRED for — see `applyEightD`. */
+  eightDLevel: EffectLevel;
   /** Null while Echo and Reverb are both off — see `applySpace`. */
   space: ConvolverNode | null;
   /** The space's trim — and the limiter's 1/D drive while reverb is on. */
@@ -190,6 +218,18 @@ let spaceGeneration = 0;
 /** Guards the deferred clipper rewire — see `applyBass`. */
 let bassRewireTimer: ReturnType<typeof setTimeout> | null = null;
 let bassGeneration = 0;
+
+/** Guards the deferred 8D rewire — see `applyEightD`. */
+let eightDRewireTimer: ReturnType<typeof setTimeout> | null = null;
+let eightDGeneration = 0;
+/**
+ * WHERE THE LFO IS IN ITS LAP, without asking the native node: the phase it
+ * had at `at` (context time) and the rate it has turned at since. Updated on
+ * every frequency change, which is a step (an oscillator integrates its
+ * phase, so a frequency step is continuous in position). The 8D scope reads
+ * it through `orbitPan()` to draw the sound where the ears hear it.
+ */
+let orbitPhase = { at: 0, phase: 0, hz: 0 };
 
 /**
  * A PRESS OF PLAY OR PAUSE FADES (Juan, 2026-12-14). He heard it first at
@@ -302,12 +342,14 @@ const settings: {
   echo: EffectLevel;
   reverb: EffectLevel;
   bass: EffectLevel;
+  eightD: EffectLevel;
 } = {
   gains: flatGains(),
   nextRoom: 'off',
   echo: 'off',
   reverb: 'off',
   bass: 'off',
+  eightD: 'off',
 };
 
 const spaceKeyOf = (echo: EffectLevel, reverb: EffectLevel): string =>
@@ -363,6 +405,158 @@ const pushSettings = (immediate: boolean): void => {
   applySpace(immediate, at);
   applyBass(immediate, at);
   applyWall(immediate, at);
+  applyEightD(immediate, at);
+};
+
+type Orbit = {
+  mono: GainNode;
+  orbit: StereoPannerNode;
+  lfo: OscillatorNode;
+  depth: GainNode;
+};
+
+/**
+ * A new 8D stage — mono downmix, panner, and an LFO starting at phase 0 (the
+ * centre) — see `EIGHT_D_LEVELS`. The phase bookkeeping restarts with it.
+ */
+const createOrbit = (ctx: AudioContext, level: ActiveEffectLevel): Orbit => {
+  const { periodSeconds, depth: width } = EIGHT_D_LEVELS[level];
+  const mono = new GainNode(ctx, {
+    channelCount: 1,
+    channelCountMode: 'explicit',
+    channelInterpretation: 'speakers',
+  });
+  const orbit = ctx.createStereoPanner();
+  orbit.pan.value = 0;
+  const lfo = ctx.createOscillator();
+  lfo.type = 'sine';
+  lfo.frequency.value = 1 / periodSeconds;
+  const depth = ctx.createGain();
+  depth.gain.value = width;
+  lfo.connect(depth);
+  depth.connect(orbit.pan);
+  mono.connect(orbit);
+  const now = ctx.currentTime;
+  lfo.start(now);
+  orbitPhase = { at: now, phase: 0, hz: 1 / periodSeconds };
+  return { mono, orbit, lfo, depth };
+};
+
+/** Tear an 8D stage down; every part is single-use. */
+const dropOrbit = (parts: {
+  mono: GainNode | null;
+  orbit: StereoPannerNode | null;
+  lfo: OscillatorNode | null;
+  depth: GainNode | null;
+}) => {
+  try {
+    parts.lfo?.stop();
+  } catch {
+    // Already stopped.
+  }
+  parts.lfo?.disconnect();
+  parts.depth?.disconnect();
+  parts.mono?.disconnect();
+  parts.orbit?.disconnect();
+};
+
+/** Step the LFO to a level's lap, keeping the phase bookkeeping exact. */
+const setOrbitRate = (lfo: OscillatorNode, hz: number, at: number) => {
+  const elapsed = Math.max(0, at - orbitPhase.at);
+  orbitPhase = {
+    at,
+    phase: orbitPhase.phase + 2 * Math.PI * orbitPhase.hz * elapsed,
+    hz,
+  };
+  lfo.frequency.setValueAtTime(hz, at);
+};
+
+/**
+ * 8D's transition. The LFO runs from the moment the graph is built; what is
+ * wired in or out is the downmix and the panner, between `wallTrim` and
+ * `orbitTrim`. Off ↔ on is a REWIRE under a mute on `orbitTrim`, the same
+ * guarded-token shape as `applyBass`: a stereo track jumping to a mono one in
+ * the middle would be heard as a click. A change of level while on is only
+ * the LFO's rate (a step, continuous in position) and its width (a ramp).
+ */
+const applyEightD = (immediate: boolean, at: number): void => {
+  if (!graph || !context) return;
+  const level = settings.eightD;
+
+  eightDGeneration += 1;
+  const generation = eightDGeneration;
+  if (eightDRewireTimer !== null) {
+    clearTimeout(eightDRewireTimer);
+    eightDRewireTimer = null;
+  }
+
+  const wiredOn = graph.eightDLevel !== 'off';
+  const wantOn = level !== 'off';
+  if (wiredOn === wantOn) {
+    graph.eightDLevel = level;
+    if (level === 'off' || !graph.orbitLfo || !graph.orbitDepth) return;
+    const spec = EIGHT_D_LEVELS[level];
+    setOrbitRate(graph.orbitLfo, 1 / spec.periodSeconds, at);
+    const depth = graph.orbitDepth.gain;
+    depth.cancelScheduledValues(at);
+    if (immediate) depth.setValueAtTime(spec.depth, at);
+    else {
+      depth.setValueAtTime(depth.value, at);
+      depth.linearRampToValueAtTime(
+        spec.depth,
+        at + EIGHT_D_DEPTH_RAMP_SECONDS,
+      );
+    }
+    return;
+  }
+
+  const trimGain = graph.orbitTrim.gain;
+  trimGain.cancelScheduledValues(at);
+  trimGain.setValueAtTime(trimGain.value, at);
+  trimGain.linearRampToValueAtTime(0, at + EIGHT_D_FADE_SECONDS);
+
+  eightDRewireTimer = setTimeout(
+    () => {
+      eightDRewireTimer = null;
+      if (generation !== eightDGeneration || !graph || !context) return;
+      const { wallTrim, orbitTrim } = graph;
+      let next: Orbit | null = null;
+      try {
+        if (graph.orbitMono && graph.orbit) {
+          wallTrim.disconnect(graph.orbitMono);
+          graph.orbit.disconnect(orbitTrim);
+        } else {
+          wallTrim.disconnect(orbitTrim);
+        }
+        dropOrbit({
+          mono: graph.orbitMono,
+          orbit: graph.orbit,
+          lfo: graph.orbitLfo,
+          depth: graph.orbitDepth,
+        });
+        if (level !== 'off') {
+          next = createOrbit(context, level);
+          wallTrim.connect(next.mono);
+          next.orbit.connect(orbitTrim);
+        } else {
+          wallTrim.connect(orbitTrim);
+        }
+      } catch {
+        return;
+      }
+      graph.orbitMono = next?.mono ?? null;
+      graph.orbit = next?.orbit ?? null;
+      graph.orbitLfo = next?.lfo ?? null;
+      graph.orbitDepth = next?.depth ?? null;
+      graph.eightDLevel = level;
+
+      const now = context.currentTime;
+      orbitTrim.gain.cancelScheduledValues(now);
+      orbitTrim.gain.setValueAtTime(0, now);
+      orbitTrim.gain.linearRampToValueAtTime(1, now + EIGHT_D_FADE_SECONDS);
+    },
+    EIGHT_D_FADE_SECONDS * 1000 + EIGHT_D_REWIRE_GAP_MS,
+  );
 };
 
 /**
@@ -441,7 +635,7 @@ const applySpace = (immediate: boolean, at: number): void => {
       if (generation !== spaceGeneration || !graph || !context) return;
 
       const {
-        wallTrim,
+        orbitTrim,
         space: oldSpace,
         spaceTrim,
         spaceLimiter: oldLimiter,
@@ -451,10 +645,10 @@ const applySpace = (immediate: boolean, at: number): void => {
       let limiter: WaveShaperNode | null = null;
       try {
         if (oldSpace) {
-          wallTrim.disconnect(oldSpace);
+          orbitTrim.disconnect(oldSpace);
           oldSpace.disconnect(spaceTrim);
         } else {
-          wallTrim.disconnect(spaceTrim);
+          orbitTrim.disconnect(spaceTrim);
         }
         if (oldLimiter) {
           spaceTrim.disconnect(oldLimiter);
@@ -464,10 +658,10 @@ const applySpace = (immediate: boolean, at: number): void => {
         }
         space = createSpace(context, echo, reverb);
         if (space) {
-          wallTrim.connect(space);
+          orbitTrim.connect(space);
           space.connect(spaceTrim);
         } else {
-          wallTrim.connect(spaceTrim);
+          orbitTrim.connect(spaceTrim);
         }
         if (reverb !== 'off') {
           limiter = createLimiter(context);
@@ -696,6 +890,10 @@ export const audioEngine = {
     let spaceLimiter: WaveShaperNode | null = null;
     const spaceTrim = ctx.createGain();
 
+    // 8D's stage — wired only while it is on, see `applyEightD`.
+    const orbitTrim = ctx.createGain();
+    let orbitParts: Orbit | null = null;
+
     // THIS CHAIN IS STRICTLY SERIAL, AND IT HAS TO BE:
     // react-native-audio-api 0.13.2 CANNOT FAN A NODE OUT TO TWO CONSUMERS.
     //
@@ -742,14 +940,23 @@ export const audioEngine = {
       node = wall;
     }
     node.connect(wallTrim);
+    // 8D's DOWNMIX AND PANNER ARE ONLY IN THE CHAIN WHILE IT IS ON — see
+    // `applyEightD`.
+    if (settings.eightD !== 'off') {
+      orbitParts = createOrbit(ctx, settings.eightD);
+      wallTrim.connect(orbitParts.mono);
+      orbitParts.orbit.connect(orbitTrim);
+    } else {
+      wallTrim.connect(orbitTrim);
+    }
     // THE CONVOLVER IS ONLY IN THE CHAIN WHILE ECHO OR REVERB IS ON — see
     // `applySpace`.
     space = createSpace(ctx, settings.echo, settings.reverb);
     if (space) {
-      wallTrim.connect(space);
+      orbitTrim.connect(space);
       space.connect(spaceTrim);
     } else {
-      wallTrim.connect(spaceTrim);
+      orbitTrim.connect(spaceTrim);
     }
     // The last gain node: unity, or a short fade-in when Auto DJ asked for one,
     // followed in series by the read-only post-DSP analyser tap.
@@ -789,6 +996,12 @@ export const audioEngine = {
       bassLevel: settings.bass,
       walls,
       wallTrim,
+      orbitMono: orbitParts?.mono ?? null,
+      orbit: orbitParts?.orbit ?? null,
+      orbitLfo: orbitParts?.lfo ?? null,
+      orbitDepth: orbitParts?.depth ?? null,
+      orbitTrim,
+      eightDLevel: settings.eightD,
       space,
       spaceTrim,
       spaceLimiter,
@@ -824,6 +1037,11 @@ export const audioEngine = {
       bassRewireTimer = null;
     }
     bassGeneration += 1;
+    if (eightDRewireTimer !== null) {
+      clearTimeout(eightDRewireTimer);
+      eightDRewireTimer = null;
+    }
+    eightDGeneration += 1;
     cancelSoftPause();
     try {
       graph.mediaSource.disconnect();
@@ -835,6 +1053,13 @@ export const audioEngine = {
       graph.bassShaper?.disconnect();
       graph.walls.forEach(wall => wall.disconnect());
       graph.wallTrim.disconnect();
+      dropOrbit({
+        mono: graph.orbitMono,
+        orbit: graph.orbit,
+        lfo: graph.orbitLfo,
+        depth: graph.orbitDepth,
+      });
+      graph.orbitTrim.disconnect();
       graph.space?.disconnect();
       graph.spaceTrim.disconnect();
       graph.spaceLimiter?.disconnect();
@@ -872,6 +1097,29 @@ export const audioEngine = {
   setBandGain(index: number, db: number): void {
     settings.gains[index] = db;
     pushSettings(false);
+  },
+
+  /** 8D's level — the lap and the width, 'off' being absence. */
+  setEightD(level: EffectLevel): void {
+    settings.eightD = level;
+    pushSettings(false);
+  },
+
+  /**
+   * Where 8D's lap is right now — the LFO's phase (radians; pan is
+   * `depth × sin(phase)`, -1 left to 1 right), its rate and its width — or
+   * null while it is off or nothing is loaded. Read by the 8D scope each
+   * frame, so the drawing follows what the ears hear.
+   */
+  orbitState(): { phase: number; hz: number; depth: number } | null {
+    if (!graph?.orbitDepth || !context) return null;
+    const now = context.currentTime;
+    return {
+      phase:
+        orbitPhase.phase + 2 * Math.PI * orbitPhase.hz * (now - orbitPhase.at),
+      hz: orbitPhase.hz,
+      depth: graph.orbitDepth.gain.value,
+    };
   },
 
   /** Next Room's level — the wall's depth, 'off' being the exact bypass. */

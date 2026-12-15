@@ -14,11 +14,13 @@ import Svg, {
 
 import { useAppTheme, withAlpha } from '@/core';
 import { sampleAudio, stepEnvelope } from '@/lib/analyser';
+import { audioEngine } from '@/lib/audioEngine';
 import { coefficientsFor, magnitudeAt } from '@/lib/eqResponse';
 import {
   BASS_BOOST_HZ,
   BASS_BOOST_LEVELS,
   ECHO_LEVELS,
+  EIGHT_D_LEVELS,
   EQ_BANDS,
   EQ_MAX_DB,
   NEXT_ROOM_LEVELS,
@@ -1312,3 +1314,158 @@ const styles = StyleSheet.create({
     marginTop: -BLEED_TOP,
   },
 });
+
+// ── 6. 8D Audio: the sound's place between the ears over the last laps ────
+
+/** Seconds of history across the scope — High shows ~2.4 laps, Low one. */
+const ORBIT_WINDOW_S = 12;
+const ORBIT_SPANS = [1, 1] as const;
+
+/** One lap's period for a level — Off draws Medium's, flattened to nothing. */
+const orbitHzFor = (level: EffectLevel): number =>
+  1 / EIGHT_D_LEVELS[level === 'off' ? 'medium' : level].periodSeconds;
+
+/**
+ * The live phase, read from the engine every frame while 8D plays — so the
+ * trace scrolls exactly with what is heard — and held where it stopped
+ * otherwise.
+ */
+function useOrbitPhase(run: boolean, reduceMotion: boolean): number {
+  const [phase, setPhase] = useState(
+    () => audioEngine.orbitState()?.phase ?? 0,
+  );
+  useEffect(() => {
+    if (!run || reduceMotion) return;
+    let raf = 0;
+    const loop = () => {
+      if (isAppBackgrounded()) {
+        raf = 0;
+        return;
+      }
+      const state = audioEngine.orbitState();
+      if (state) setPhase(state.phase);
+      raf = requestAnimationFrame(loop);
+    };
+    const sub = AppState.addEventListener('change', next => {
+      if (next !== 'active') {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      } else if (!raf) raf = requestAnimationFrame(loop);
+    });
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      sub.remove();
+    };
+  }, [run, reduceMotion]);
+  return phase;
+}
+
+export function EightDScope({
+  level,
+  playing,
+  width,
+}: {
+  level: EffectLevel;
+  playing: boolean;
+  width: number;
+}) {
+  const { colors, scheme } = useAppTheme();
+  const isDark = scheme === 'dark';
+  const reduceMotion = useReducedMotion();
+  const active = level !== 'off';
+  const editAwake = useEditWake(level);
+  const targetDepth = active ? EIGHT_D_LEVELS[level].depth : 0;
+  const { values, moving } = useGlide(
+    [targetDepth, playing || editAwake ? 1 : 0.85],
+    ORBIT_SPANS,
+    reduceMotion,
+  );
+  const [depth, posture] = values;
+  const live = active && (playing || moving || editAwake);
+  const { lineOpacity } = scopeOpacities(active, playing, live);
+  const phase = useOrbitPhase(active && playing, reduceMotion);
+  const hz = orbitHzFor(level);
+
+  const spectrumD = useLiveSpectrumPath(
+    playing,
+    width,
+    DIVIDER_TOP_Y,
+    SCOPE_HEIGHT * 0.78,
+    reduceMotion,
+  );
+  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
+  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
+
+  return (
+    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+      {w => {
+        const mid = SCOPE_HEIGHT / 2;
+        const swing = (mid - LINE_PAD_Y) * depth * posture;
+        // x is time: the right edge is now, the left edge ORBIT_WINDOW_S ago.
+        // Up is left, down is right — the pan, drawn as a trace.
+        const yAt = (x: number) => {
+          const ago = ORBIT_WINDOW_S * (1 - x / Math.max(1, w));
+          return mid - swing * Math.sin(phase - 2 * Math.PI * hz * ago);
+        };
+        const xStart = -WAVE_OVERSCAN_X;
+        const xEnd = w;
+        const count = Math.max(64, Math.round((xEnd - xStart) / 2));
+        const pts: { x: number; y: number }[] = [];
+        for (let p = 0; p <= count; p += 1) {
+          const x = xStart + (p / count) * (xEnd - xStart);
+          pts.push({ x, y: yAt(x) });
+        }
+        const line = polylinePath(pts);
+        const headY = yAt(w);
+        return (
+          <>
+            {spectrumD ? (
+              <Path
+                d={spectrumD}
+                fill={specFill}
+                stroke={specStroke}
+                strokeWidth={0.75}
+              />
+            ) : null}
+            <Line
+              x1={xStart}
+              x2={w + WAVE_OVERSCAN_X}
+              y1={mid}
+              y2={mid}
+              stroke={colors.listSeparator}
+              strokeWidth={0.9}
+            />
+            {isDark && live ? (
+              <Path
+                d={line}
+                fill="none"
+                stroke="#B8DCFF"
+                strokeWidth={3.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity={0.22}
+              />
+            ) : null}
+            <Path
+              d={line}
+              fill="none"
+              stroke={colors.onSurface}
+              strokeWidth={1.45}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              opacity={lineOpacity}
+            />
+            <Circle
+              cx={w}
+              cy={headY}
+              r={NODE_R + 0.75}
+              fill={active ? colors.onSurface : colors.onSurfaceMuted}
+              opacity={lineOpacity}
+            />
+          </>
+        );
+      }}
+    </ScopeBox>
+  );
+}

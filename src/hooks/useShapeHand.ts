@@ -3,8 +3,8 @@ import { useAutoDjStore } from '@/store/autoDj';
 import { useShaperStore } from '@/store/shaper';
 
 /**
- * How a Shape control is moved BY HAND — shared by the Shape sheet and the two
- * sheets it opens, so a move takes the same rules wherever it is made.
+ * How a Shape control is moved BY HAND, so a move takes the same rules
+ * wherever it is made.
  *
  * `byHand`: ANY CONTROL TAKES THE SHAPE BACK FROM THE DJ. Moving one while it
  * mixes would be overwritten on the next beat, which reads as the control not
@@ -12,9 +12,10 @@ import { useShaperStore } from '@/store/shaper';
  * because snapping back to the pre-DJ shape under the person's finger would
  * undo the move they just made. See `store/autoDj.ts`.
  *
- * `ownedByStyle`: A CONTROL A STYLE OWNS — the speed, the pitch switch, Reverb
- * and Bass Boost — TAKES THE STYLE AWAY. The Style row then reads Custom, the
- * Presets row's own idiom for a curve dragged off its preset.
+ * `ownedByStyle`: A CONTROL A STYLE OWNS — the speed and the pitch switch —
+ * TAKES THE STYLE AWAY. The Style row then reads Custom, the Presets row's own
+ * idiom for a curve dragged off its preset. The add-ons (Reverb, Bass Boost,
+ * 8D, Echo, Next Room) stack on a Style and never take it away.
  */
 export function useShapeHand() {
   const stopDj = useAutoDjStore(s => s.stop);

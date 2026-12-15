@@ -646,3 +646,40 @@ export const softClipCurve = (): Float32Array<ArrayBuffer> => {
 /** The bass stage's mute-rewire-unmute, the same shape as the space's. */
 export const BASS_FADE_SECONDS = 0.04;
 export const BASS_REWIRE_GAP_MS = 120;
+
+// ---------------------------------------------------------------------------
+// 8D AUDIO — the sound circling the listener's head (2026-12-14). One of the
+// edits people know by name, and the one popular edit this graph could not do
+// before: it is panning, not filtering, so it needs the library's
+// `StereoPannerNode` with a sine oscillator driving its `pan` parameter.
+//
+// THE PANNER TAKES A MONO DOWNMIX, ALWAYS. Its stereo path (0.13.2,
+// `StereoPannerNode::processNode`) folds the far channel into the near one at
+// full weight — at a hard pan the near ear gets L + R, which for a near-mono
+// master is +6 dB over full scale. Its mono path is equal-power (cos/sin of
+// the angle) and can never exceed its input. So a 1-channel 'explicit' gain
+// downmixes first ((L + R) / 2, the speaker rule), and the panner spreads
+// that. The cost is the stereo image — which 8D replaces with its own anyway
+// — and about 3 dB of overall level (equal power: each ear at -3 dB in the
+// centre, full at its side). No make-up is applied: at a hard pan one ear
+// already carries the whole downmix, so any gain over unity clips there.
+//
+// THE LEVELS GRADE SPEED AND WIDTH TOGETHER: Low drifts slowly and stays near
+// the middle, High circles faster and reaches each ear completely. Periods
+// are what the genre uses — a lap every 5 to 12 seconds.
+// ---------------------------------------------------------------------------
+
+export const EIGHT_D_LEVELS: Record<
+  ActiveEffectLevel,
+  { periodSeconds: number; depth: number }
+> = {
+  low: { periodSeconds: 12, depth: 0.6 },
+  medium: { periodSeconds: 8, depth: 0.85 },
+  high: { periodSeconds: 5, depth: 1 },
+};
+
+/** The mute either side of 8D's rewire, and the gap the rewire lands in. */
+export const EIGHT_D_FADE_SECONDS = 0.06;
+export const EIGHT_D_REWIRE_GAP_MS = 120;
+/** How long a change of width takes — a slide, never a jump of position. */
+export const EIGHT_D_DEPTH_RAMP_SECONDS = 0.4;

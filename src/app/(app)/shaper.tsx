@@ -38,6 +38,7 @@ import {
   bassBoostDb,
   BassBoostScope,
   EchoScope,
+  EightDScope,
   echoTapDb,
   eqExtremeDb,
   formatSignedDb,
@@ -61,6 +62,7 @@ import {
   rateToStop,
   stopToRate,
 } from '@/lib/player';
+import { EIGHT_D_LEVELS } from '@/lib/shapeDsp';
 import { type ShapeEffect } from '@/lib/shapeEffects';
 import {
   isStyleId,
@@ -159,11 +161,13 @@ function ShaperSheetScreen() {
     echo: useShaperStore(s => s.echo),
     reverb: useShaperStore(s => s.reverb),
     bassBoost: useShaperStore(s => s.bass),
+    eightD: useShaperStore(s => s.eightD),
     nextRoom: useShaperStore(s => s.nextRoom),
   };
   const setEcho = useShaperStore(s => s.setEcho);
   const setReverb = useShaperStore(s => s.setReverb);
   const setBass = useShaperStore(s => s.setBass);
+  const setEightD = useShaperStore(s => s.setEightD);
   const setNextRoom = useShaperStore(s => s.setNextRoom);
   const style = useShaperStore(s => s.style);
   const styleIntensity = useShaperStore(s => s.styleIntensity);
@@ -230,7 +234,8 @@ function ShaperSheetScreen() {
       scope: level => (
         <ReverbScope level={level} playing={playing} width={scopeWidth} />
       ),
-      set: byHand(ownedByStyle(setReverb)),
+      // AN ADD-ON: it stacks on the Style and never turns it to Custom.
+      set: byHand(setReverb),
     },
     bassBoost: {
       label: t('player.bassBoost'),
@@ -239,7 +244,22 @@ function ShaperSheetScreen() {
       scope: level => (
         <BassBoostScope level={level} playing={playing} width={scopeWidth} />
       ),
-      set: byHand(ownedByStyle(setBass)),
+      set: byHand(setBass),
+    },
+    eightD: {
+      label: t('player.eightD'),
+      description: t('player.eightDDescription'),
+      meta: level =>
+        level === 'off'
+          ? ''
+          : t('player.eightDLap').replace(
+              '{seconds}',
+              String(EIGHT_D_LEVELS[level].periodSeconds),
+            ),
+      scope: level => (
+        <EightDScope level={level} playing={playing} width={scopeWidth} />
+      ),
+      set: byHand(setEightD),
     },
     nextRoom: {
       label: t('player.nextRoom'),

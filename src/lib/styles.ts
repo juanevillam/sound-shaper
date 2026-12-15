@@ -1,23 +1,24 @@
 import { snapRate } from './player';
-import { type ActiveEffectLevel, type EffectLevel } from './shapeDsp';
+import { type ActiveEffectLevel } from './shapeDsp';
 
 // ---------------------------------------------------------------------------
 // STYLES — the edits people know by name (Juan, 2026-12-14).
 //
-// "Slowed", "Slowed + Reverb", "Ultra Slowed", "Sped Up" and "Bass Boosted"
-// are what a short-video sound is called when somebody has reworked it, and
-// each is a COMBINATION of controls this sheet already has: a speed, the
-// pitch switch, the reverb, the bass boost. Asking someone to rebuild one
-// from four rows is asking them to know the recipe. A Style is the recipe —
-// one pick, and one Intensity — and the rows below it show what it set, so
-// it can still be taken apart by hand.
+// "Slowed", "Ultra Slowed" and "Sped Up" are what a short-video sound is
+// called when somebody has changed its speed, and each is a COMBINATION of two
+// controls this sheet already has: a speed and the pitch switch. A Style is
+// that recipe — one pick, and one Intensity.
 //
-// A STYLE SETS ITS CONTROLS AND THEN STEPS ASIDE. It writes the rate, the
-// pitch switch, the reverb and the bass boost exactly as moving those rows
-// would, and nothing else: the EQ, Echo and Next Room are left as they were,
-// because none of these edits is defined by them. Moving any control a Style
-// owns takes the Style away (the row reads Custom, the EQ Presets row's own
-// idiom), because the sound is no longer that recipe. This is NOT the
+// A STYLE IS THE SPEED EDIT, AND EVERYTHING ELSE STACKS ON IT (Juan,
+// 2026-12-14). The names people use are a speed edit PLUS an add-on — "slowed
+// + reverb", "sped up + reverb", "ultra slowed + bass boosted", "8D" over any
+// of them — so Reverb, Bass Boost, 8D, Echo and Next Room are independent
+// add-ons that combine with any Style without disturbing it. Slowed + Reverb
+// and Bass Boosted were Styles of their own for a day, owning the reverb and
+// the bass, so adding Reverb to Sped Up turned the row to Custom; they went
+// when the add-ons became free to stack. Moving the speed or the pitch switch
+// by hand still takes the Style away (the row reads Custom, the EQ Presets
+// row's idiom), because those two ARE the recipe. This is NOT the
 // rejected "a control that moves on its own" (rejected-experiments): every
 // one of these moves follows from a pick the person made, in the row above
 // the controls it moves.
@@ -32,20 +33,13 @@ import { type ActiveEffectLevel, type EffectLevel } from './shapeDsp';
 // classic tracker error) must not throw it somewhere absurd.
 // ---------------------------------------------------------------------------
 
-export type StyleId =
-  | 'slowed'
-  | 'slowedReverb'
-  | 'ultraSlowed'
-  | 'spedUp'
-  | 'bassBoosted';
+export type StyleId = 'slowed' | 'ultraSlowed' | 'spedUp';
 
-/** The order the picker lists them in — slowest to fastest, then the bass. */
+/** The order the picker lists them in — by speed. */
 export const STYLE_IDS: readonly StyleId[] = [
   'slowed',
-  'slowedReverb',
   'ultraSlowed',
   'spedUp',
-  'bassBoosted',
 ];
 
 export type StyleIntensity = ActiveEffectLevel;
@@ -61,66 +55,33 @@ export const isStyleId = (value: unknown): value is StyleId =>
 export const isStyleIntensity = (value: unknown): value is StyleIntensity =>
   (STYLE_INTENSITIES as readonly unknown[]).includes(value);
 
-/** What a Style writes — every control it owns, and only those. */
+/** What a Style writes — the two controls it owns, and only those. */
 export type StyleSettings = {
   rate: number;
   keepPitch: boolean;
-  reverb: EffectLevel;
-  bass: EffectLevel;
 };
 
 type StyleRecipe = {
-  /** The rate at each intensity for a song at `REFERENCE_BPM`; 1 = untouched. */
+  /** The rate at each intensity for a song at `REFERENCE_BPM`. */
   rates: Record<StyleIntensity, number>;
   /** Whether the speed change carries the pitch with it (the edit's sound). */
   keepPitch: boolean;
-  /** Reverb follows the intensity, or stays off. */
-  reverb: boolean;
-  /** Bass Boost follows the intensity, or stays off. */
-  bass: boolean;
 };
 
 /**
  * THE RECIPES. Every speed edit runs with Preserve Pitch OFF: the lowered
  * voice and the deep, heavy feel of "slowed" — and the bright, lifted one of
  * "sped up" — ARE the pitch moving with the speed. A pitch-kept slowed edit is
- * just a slower song.
- *
- * Ultra Slowed carries reverb as well as Slowed + Reverb does: the genre is
- * almost never heard dry, and at 0.65× without a room the sound reads as a
- * broken tape rather than as an edit.
+ * just a slower song. (Nightcore and daycore are these same two moves under
+ * other names, so they are not listed twice.)
  */
 const RECIPES: Record<StyleId, StyleRecipe> = {
-  slowed: {
-    rates: { low: 0.9, medium: 0.85, high: 0.8 },
-    keepPitch: false,
-    reverb: false,
-    bass: false,
-  },
-  slowedReverb: {
-    rates: { low: 0.9, medium: 0.85, high: 0.8 },
-    keepPitch: false,
-    reverb: true,
-    bass: false,
-  },
+  slowed: { rates: { low: 0.9, medium: 0.85, high: 0.8 }, keepPitch: false },
   ultraSlowed: {
     rates: { low: 0.75, medium: 0.7, high: 0.65 },
     keepPitch: false,
-    reverb: true,
-    bass: false,
   },
-  spedUp: {
-    rates: { low: 1.15, medium: 1.25, high: 1.35 },
-    keepPitch: false,
-    reverb: false,
-    bass: false,
-  },
-  bassBoosted: {
-    rates: { low: 1, medium: 1, high: 1 },
-    keepPitch: true,
-    reverb: false,
-    bass: true,
-  },
+  spedUp: { rates: { low: 1.15, medium: 1.25, high: 1.35 }, keepPitch: false },
 };
 
 /**
@@ -155,17 +116,8 @@ export const styleSettings = (
   bpm?: number | null,
 ): StyleSettings => {
   const recipe = RECIPES[style];
-  const base = recipe.rates[intensity];
-  // A Style that does not touch the speed does not lean it either.
-  const rate = base === 1 ? 1 : snapRate(base * tempoLean(bpm));
   return {
-    rate,
+    rate: snapRate(recipe.rates[intensity] * tempoLean(bpm)),
     keepPitch: recipe.keepPitch,
-    reverb: recipe.reverb ? intensity : 'off',
-    bass: recipe.bass ? intensity : 'off',
   };
 };
-
-/** Whether a Style's recipe moves the speed — and so wants the song's tempo. */
-export const styleFollowsTempo = (style: StyleId): boolean =>
-  Object.values(RECIPES[style].rates).some(rate => rate !== 1);

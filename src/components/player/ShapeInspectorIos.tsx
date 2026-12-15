@@ -100,12 +100,14 @@ export const INSPECTOR_KEYS: readonly InspectorKey[] = [
   'echo',
   'reverb',
   'bassBoost',
+  'eightD',
   'nextRoom',
 ];
 
 /** The strip's box — stated, so the native row never waits on a measurement. */
 export const TILE_STRIP_HEIGHT = 54;
-const TILE_GAP = 6;
+/** Six tiles across a 361pt card on a 393pt iPhone — 49pt each at this gap. */
+const TILE_GAP = 5;
 const TILE_RADIUS = 10;
 
 /**
@@ -320,10 +322,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
   tileLabel: { fontSize: 13, lineHeight: 18 },
-  // Footnote over Caption 1 — named rungs (13/18, 12/16).
-  tileValue: { fontSize: 12, lineHeight: 16 },
+  // Footnote over Caption 2 — named rungs (13/18, 11/13): six tiles leave
+  // 45pt for a value, and "Medium" at Caption 1 is 44.
+  tileValue: { fontSize: 11, lineHeight: 13 },
   a11yBand: { position: 'absolute', top: 0, width: 44, height: SCOPE_HEIGHT },
 });

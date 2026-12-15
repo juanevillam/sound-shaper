@@ -89,14 +89,10 @@ export const styleLabel = (
   switch (style) {
     case 'slowed':
       return t('player.style.slowed');
-    case 'slowedReverb':
-      return t('player.style.slowedReverb');
     case 'ultraSlowed':
       return t('player.style.ultraSlowed');
     case 'spedUp':
       return t('player.style.spedUp');
-    case 'bassBoosted':
-      return t('player.style.bassBoosted');
     case 'custom':
       return t('player.shape.custom');
     default:
@@ -138,11 +134,13 @@ type ShaperState = {
   reverb: EffectLevel;
   /** Bass Boost — a low shelf into a soft limiter (`BASS_BOOST_LEVELS`). */
   bass: EffectLevel;
+  /** 8D Audio — the sound circling the head (`EIGHT_D_LEVELS`). */
+  eightD: EffectLevel;
   /**
-   * The Style the sound is in (`lib/styles.ts`): a named recipe that set the
-   * speed, the pitch switch, the reverb and the bass boost. `null` is no
-   * Style; `'custom'` is a Style whose controls were then moved by hand, so
-   * the row stops claiming a recipe the sound no longer follows.
+   * The Style the sound is in (`lib/styles.ts`): a named speed edit that set
+   * the speed and the pitch switch. `null` is no Style; `'custom'` is a Style
+   * whose speed or pitch was then moved by hand, so the row stops claiming a
+   * recipe the sound no longer follows. The add-ons stack on it untouched.
    */
   style: StyleId | 'custom' | null;
   /** How strong the Style is — kept across picks, like the Form's own rows. */
@@ -164,9 +162,11 @@ type ShaperState = {
   setEcho: (level: EffectLevel) => void;
   setReverb: (level: EffectLevel) => void;
   setBass: (level: EffectLevel) => void;
+  setEightD: (level: EffectLevel) => void;
   /**
    * Put the sound in a Style — or back to Original with `null`, which returns
-   * every control a Style owns to its default. `bpm` is the playing sound's
+   * the speed and the pitch switch to their defaults and leaves every add-on
+   * where it is. `bpm` is the playing sound's
    * tempo when it is already known; `StyleDirector` refits it when it lands.
    */
   applyStyle: (style: StyleId | null, bpm?: number | null) => void;
@@ -174,7 +174,7 @@ type ShaperState = {
   /** The playing sound's tempo is known (or changed with the sound): refit. */
   refitStyle: (bpm: number | null) => void;
   /**
-   * A control a Style owns was moved by hand: the row reads Custom. Called by
+   * The speed or the pitch switch was moved by hand: the row reads Custom. Called by
    * the Shape sheet's own handlers, never by the engine or the Auto DJ.
    */
   leaveStyle: () => void;
@@ -195,6 +195,7 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
   echo: 'off',
   reverb: 'off',
   bass: 'off',
+  eightD: 'off',
   style: null,
   styleIntensity: DEFAULT_STYLE_INTENSITY,
   styleBpm: null,
@@ -227,16 +228,20 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
     audioEngine.setBass(level);
   },
 
+  setEightD: level => {
+    set({ eightD: level });
+    audioEngine.setEightD(level);
+  },
+
   applyStyle: (style, bpm = null) => {
     const player = usePlayerStore.getState();
     if (style === null) {
-      // ORIGINAL: everything a Style owns, back to its default. Not the EQ,
-      // Echo or Next Room — no Style ever set those, so none may clear them.
+      // ORIGINAL: the speed and the pitch switch back to their defaults. No
+      // add-on — Reverb, Bass Boost, 8D, Echo, Next Room, the EQ — is a
+      // Style's to clear, because none of them is a Style's to set.
       set({ style: null, styleBpm: null });
       if (player.rate !== 1) player.setRate(1);
       if (!player.keepPitch) player.setKeepPitch(true);
-      if (get().reverb !== 'off') get().setReverb('off');
-      if (get().bass !== 'off') get().setBass('off');
       return;
     }
     const settings = styleSettings(style, get().styleIntensity, bpm);
@@ -244,8 +249,6 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
     if (player.rate !== settings.rate) player.setRate(settings.rate);
     if (player.keepPitch !== settings.keepPitch)
       player.setKeepPitch(settings.keepPitch);
-    if (get().reverb !== settings.reverb) get().setReverb(settings.reverb);
-    if (get().bass !== settings.bass) get().setBass(settings.bass);
   },
 
   setStyleIntensity: intensity => {
@@ -318,6 +321,7 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
       echo: 'off',
       reverb: 'off',
       bass: 'off',
+      eightD: 'off',
       style: null,
       styleIntensity: DEFAULT_STYLE_INTENSITY,
       styleBpm: null,
@@ -327,5 +331,6 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
     // caller that means both — it is the same user-scoping argument the curve
     // makes below, and the engine holds its own copy of this too.
     audioEngine.apply(gains, 'off', 'off', 'off', 'off');
+    audioEngine.setEightD('off');
   },
 }));
