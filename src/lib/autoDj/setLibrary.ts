@@ -335,18 +335,13 @@ export const setNumber = (id: number): string => String(id).padStart(3, '0');
 
 /**
  * The speed a scene plays `bpm` at, before any tempo matching — the Style's
- * own recipe, so "Ultra Slowed" here is the Shape sheet's Ultra Slowed. The
- * tempo lean may not carry an edit across 1×: a slowed ballad is still slower
- * than the song, and a sped-up one faster.
+ * own recipe, so "Ultra Slowed" here is the Shape sheet's Ultra Slowed.
  */
 export const sceneRate = (
   s: Pick<Scene, 'speed' | 'intensity'>,
   bpm: number,
-): number => {
-  if (s.speed === 'original') return 1;
-  const { rate } = styleSettings(s.speed, s.intensity, bpm);
-  return s.speed === 'spedUp' ? Math.max(1.05, rate) : Math.min(0.95, rate);
-};
+): number =>
+  s.speed === 'original' ? 1 : styleSettings(s.speed, s.intensity, bpm).rate;
 
 // --- Choosing one ---------------------------------------------------------
 

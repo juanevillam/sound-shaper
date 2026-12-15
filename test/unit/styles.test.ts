@@ -37,6 +37,17 @@ describe('styles', () => {
     expect(tempoLean(20)).toBeCloseTo(TEMPO_LEAN_MAX, 9);
   });
 
+  it('never carries an edit across 1×, however slow or fast the song', () => {
+    for (const intensity of STYLE_INTENSITIES)
+      for (let bpm = 30; bpm <= 300; bpm += 1) {
+        expect(styleSettings('slowed', intensity, bpm).rate).toBeLessThan(1);
+        expect(styleSettings('ultraSlowed', intensity, bpm).rate).toBeLessThan(
+          1,
+        );
+        expect(styleSettings('spedUp', intensity, bpm).rate).toBeGreaterThan(1);
+      }
+  });
+
   it('every rate is a real slider stop inside the range', () => {
     for (const style of STYLE_IDS)
       for (const intensity of STYLE_INTENSITIES)

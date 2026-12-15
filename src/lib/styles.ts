@@ -106,6 +106,15 @@ export const tempoLean = (bpm: number | null | undefined): number => {
 };
 
 /**
+ * THE LEAN MAY NOT CARRY AN EDIT ACROSS 1×. Slowed at Low is 0.9, and a very
+ * slow song's +15% made it 1.05: a Slowed that sped the song up. Sped Up at
+ * Low landed on exactly 1 for a very fast one, and did nothing. A slowed
+ * ballad is still slower than the song, and a sped-up one faster.
+ */
+const SLOWED_AT_MOST = 0.95;
+const SPED_UP_AT_LEAST = 1.05;
+
+/**
  * Everything a Style writes, for one sound. `bpm` is that sound's measured
  * tempo when it is known; without it the recipe's own rate applies, and the
  * lean lands when the song map does.
@@ -116,8 +125,12 @@ export const styleSettings = (
   bpm?: number | null,
 ): StyleSettings => {
   const recipe = RECIPES[style];
+  const rate = snapRate(recipe.rates[intensity] * tempoLean(bpm));
   return {
-    rate: snapRate(recipe.rates[intensity] * tempoLean(bpm)),
+    rate:
+      style === 'spedUp'
+        ? Math.max(SPED_UP_AT_LEAST, rate)
+        : Math.min(SLOWED_AT_MOST, rate),
     keepPitch: recipe.keepPitch,
   };
 };
