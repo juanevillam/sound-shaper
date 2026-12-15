@@ -14,6 +14,8 @@ import {
 import {
   accessibilityLabel,
   accessibilityValue,
+  animation,
+  Animation,
   font,
   foregroundStyle,
   frame,
@@ -25,7 +27,6 @@ import {
 
 import {
   cellWidthOf,
-  EqCurveEditorIos,
   INSPECTOR_KEYS,
   ScopeRowIos,
   ShapeTilesIos,
@@ -40,6 +41,7 @@ import {
   EchoScope,
   EightDScope,
   echoTapDb,
+  EqScope,
   eqExtremeDb,
   formatSignedDb,
   nextRoom1kDb,
@@ -53,7 +55,13 @@ import { useAppTheme } from '@/core';
 import { useDelayedShow } from '@/hooks/useDelayedShow';
 import { asLevel, useShapeHand } from '@/hooks/useShapeHand';
 import { useI18n } from '@/i18n';
-import { EFFECT_LEVELS, EQ_BANDS, type EffectLevel } from '@/lib/audioEngine';
+import {
+  EFFECT_LEVELS,
+  EQ_BANDS,
+  EQ_MAX_DB,
+  EQ_MIN_DB,
+  type EffectLevel,
+} from '@/lib/audioEngine';
 import { AUTO_DJ_MODES, isAutoDjMode, type DjFocus } from '@/lib/autoDj/plan';
 import {
   lastStopOf,
@@ -93,8 +101,8 @@ import { FormValueRowIos, SheetFormBodyIos } from '@/ui';
 //   THE INSPECTOR — five tiles (Equalizer, Echo, Reverb, Bass Boost, Next
 //     Room), each showing its state, over one card at a fixed height that
 //     shows the selected one: its live scope, its control and what it does.
-//     The Equalizer's control is its own curve, dragged point by point, with
-//     the presets beside it. See `ShapeInspectorIos` for what this replaced.
+//     The Equalizer's control is five sliders, one per band, with the presets
+//     under them; its curve only shows what they set. See `ShapeInspectorIos` for what this replaced.
 //   DJ Juan — still here until it has its own surface. While it mixes, the
 //     inspector follows whatever it is moving.
 //
@@ -115,6 +123,19 @@ const CUSTOM_PRESET_TAG = 'custom';
  * larger text size grows it rather than clipping the copy.
  */
 const DESCRIPTION_MIN_HEIGHT = 36;
+
+/**
+ * ONE MOTION FOR EVERY CHANGE OF SHAPE ON THIS SHEET — a row appearing
+ * (Intensity), the card changing tile, the EQ card growing to its sliders.
+ * Apple animates a grouped list's rows in and out (Settings does it every
+ * time a switch reveals a row); stepping them in is what read as "blocks"
+ * (Juan, 2026-12-15). `smooth` is SwiftUI's own no-bounce spring.
+ */
+const SHEET_MOTION = Animation.smooth({ duration: 0.3 });
+
+/** The band's label column and its value column, so all five sliders align. */
+const EQ_BAND_LABEL_WIDTH = 56;
+const EQ_BAND_VALUE_WIDTH = 48;
 
 /** Which tile shows what DJ Juan is moving; speed and pitch have none. */
 const DJ_FOCUS_TILE: Partial<Record<DjFocus, InspectorKey>> = {
@@ -346,43 +367,94 @@ function ShaperSheetScreen() {
     </HStack>
   );
 
-  const bandLabels = EQ_BANDS.map(band => band.label);
-
   const inspectorScope =
     selected === 'eq' ? (
-      <EqCurveEditorIos
-        gains={gains}
-        playing={playing}
-        width={scopeWidth}
-        bandLabels={bandLabels}
-        onBandChange={byHand(setBandGain)}
-      />
+      <EqScope gains={gains} playing={playing} width={scopeWidth} />
     ) : (
       effects[selected].scope(levels[selected])
     );
 
+  /**
+   * THE EQUALIZER IS FIVE NATIVE SLIDERS, AND THE CURVE ONLY SHOWS IT (Juan,
+   * 2026-12-15). The curve was the control — drag a point — and a vertical
+   * drag inside a sheet is the sheet's own gesture: up scrolled it, down
+   * closed it. A `Slider` is horizontal, so the two can never compete, and
+   * it is what VoiceOver already knows how to adjust. The points on the
+   * curve were the drag handles and went with the drag.
+   */
+  const bandHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
+  const signedDb = (db: number) => formatSignedDb(db, locale, 0);
+  const eqSliders = (
+    <VStack spacing={4}>
+      {EQ_BANDS.map((band, i) => (
+        <HStack key={band.hz} spacing={12}>
+          <SwiftUIText
+            modifiers={[
+              font({ textStyle: 'footnote' }),
+              monospacedDigit(),
+              foregroundStyle(colors.onSurfaceMuted),
+              frame({ width: EQ_BAND_LABEL_WIDTH, alignment: 'leading' }),
+            ]}
+          >
+            {bandHz(band.hz)}
+          </SwiftUIText>
+          <Slider
+            value={gains[i] ?? 0}
+            min={EQ_MIN_DB}
+            max={EQ_MAX_DB}
+            step={1}
+            onValueChange={value => {
+              const db = Math.round(value);
+              if (db !== gains[i]) byHand(setBandGain)(i, db);
+            }}
+            modifiers={[
+              ...sliderInk,
+              accessibilityLabel(bandHz(band.hz)),
+              accessibilityValue(signedDb(gains[i] ?? 0)),
+            ]}
+          />
+          <SwiftUIText
+            modifiers={[
+              font({ textStyle: 'footnote' }),
+              monospacedDigit(),
+              foregroundStyle(
+                gains[i] ? colors.onSurface : colors.onSurfaceMuted,
+              ),
+              frame({ width: EQ_BAND_VALUE_WIDTH, alignment: 'trailing' }),
+            ]}
+          >
+            {signedDb(gains[i] ?? 0)}
+          </SwiftUIText>
+        </HStack>
+      ))}
+    </VStack>
+  );
+
   const inspectorControl =
     selected === 'eq' ? (
-      <Picker
-        label={t('player.shape.presets')}
-        selection={activePreset ?? CUSTOM_PRESET_TAG}
-        onSelectionChange={key => {
-          if (key !== CUSTOM_PRESET_TAG) byHand(applyPreset)(String(key));
-        }}
-        modifiers={[pickerStyle('menu')]}
-      >
-        {EQ_PRESETS.map(preset => (
-          <SwiftUIText key={preset.i18nKey} modifiers={[tag(preset.i18nKey)]}>
-            {presetLabel(t, preset.i18nKey) ?? t('player.eq.presets.flat')}
-          </SwiftUIText>
-        ))}
-        {/* A hand-shaped curve is a value too, listed only while true. */}
-        {activePreset === null ? (
-          <SwiftUIText modifiers={[tag(CUSTOM_PRESET_TAG)]}>
-            {t('player.shape.custom')}
-          </SwiftUIText>
-        ) : null}
-      </Picker>
+      <VStack spacing={15} alignment="leading">
+        {eqSliders}
+        <Picker
+          label={t('player.shape.presets')}
+          selection={activePreset ?? CUSTOM_PRESET_TAG}
+          onSelectionChange={key => {
+            if (key !== CUSTOM_PRESET_TAG) byHand(applyPreset)(String(key));
+          }}
+          modifiers={[pickerStyle('menu')]}
+        >
+          {EQ_PRESETS.map(preset => (
+            <SwiftUIText key={preset.i18nKey} modifiers={[tag(preset.i18nKey)]}>
+              {presetLabel(t, preset.i18nKey) ?? t('player.eq.presets.flat')}
+            </SwiftUIText>
+          ))}
+          {/* A hand-shaped curve is a value too, listed only while true. */}
+          {activePreset === null ? (
+            <SwiftUIText modifiers={[tag(CUSTOM_PRESET_TAG)]}>
+              {t('player.shape.custom')}
+            </SwiftUIText>
+          ) : null}
+        </Picker>
+      </VStack>
     ) : (
       <Picker
         label={effects[selected].label}
@@ -408,7 +480,7 @@ function ShaperSheetScreen() {
           a Style is on — Original and Custom have no intensity to set, and a
           greyed-out row of levels read as clutter (Juan, 2026-12-14). Custom
           is listed only while it is true, as the Presets row does. */}
-        <Section>
+        <Section modifiers={[animation(SHEET_MOTION, isStyleId(style))]}>
           <Picker
             label={t('player.style.title')}
             selection={style ?? ORIGINAL_TAG}
@@ -491,20 +563,36 @@ function ShaperSheetScreen() {
         <Section
           header={valueHeader(inspectorTitle, inspectorValue, inspectorValueOn)}
         >
+          {/* The strip bleeds through the cell's side insets to the card's
+            edges, the way the scope does, so it scrolls edge to edge. */}
           <VStack
             modifiers={[frame({ width: cellWidth, height: TILE_STRIP_HEIGHT })]}
           >
-            <RNHostView>
-              <ShapeTilesIos
-                tiles={tiles}
-                selected={selected}
-                onSelect={setSelected}
-                width={cellWidth}
-              />
-            </RNHostView>
+            <VStack
+              modifiers={[
+                frame({ width: scopeWidth, height: TILE_STRIP_HEIGHT }),
+              ]}
+            >
+              <RNHostView>
+                <ShapeTilesIos
+                  tiles={tiles}
+                  selected={selected}
+                  onSelect={setSelected}
+                  width={scopeWidth}
+                />
+              </RNHostView>
+            </VStack>
           </VStack>
-          <VStack spacing={15} alignment="leading">
-            <ScopeRowIos width={scopeWidth}>{inspectorScope}</ScopeRowIos>
+          <VStack
+            spacing={15}
+            alignment="leading"
+            modifiers={[
+              animation(SHEET_MOTION, INSPECTOR_KEYS.indexOf(selected)),
+            ]}
+          >
+            <ScopeRowIos width={scopeWidth} swapKey={selected}>
+              {inspectorScope}
+            </ScopeRowIos>
             {inspectorControl}
             <VStack
               modifiers={[
@@ -522,7 +610,7 @@ function ShaperSheetScreen() {
                 ]}
               >
                 {selected === 'eq'
-                  ? t('player.eq.dragHint')
+                  ? t('player.eq.description')
                   : effects[selected].description}
               </SwiftUIText>
             </VStack>

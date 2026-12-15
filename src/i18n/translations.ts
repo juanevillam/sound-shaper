@@ -153,8 +153,8 @@ export const translations = {
         title: 'Equalizer',
         hint: 'Bass on the left, treble on the right.',
         // The Shape inspector's Equalizer: the curve itself is the control.
-        dragHint:
-          'Drag a point up or down. Bass is on the left, treble on the right.',
+        description:
+          'Each slider sets one band, from bass at the top to treble at the bottom. A preset is a starting point.',
         presets: {
           flat: 'Flat',
           bass: 'Bass',
@@ -583,8 +583,8 @@ export const translations = {
       eq: {
         title: 'Ecualizador',
         hint: 'Graves a la izquierda, agudos a la derecha.',
-        dragHint:
-          'Arrastra un punto hacia arriba o hacia abajo. Los graves están a la izquierda y los agudos, a la derecha.',
+        description:
+          'Cada control ajusta una banda, de los graves arriba a los agudos abajo. Un ajuste preestablecido es un punto de partida.',
         presets: {
           flat: 'Plano',
           bass: 'Graves',
@@ -972,7 +972,8 @@ export const translations = {
       eq: {
         title: '均衡器',
         hint: '左侧低音，右侧高音。',
-        dragHint: '上下拖移一个点。左侧为低音，右侧为高音。',
+        description:
+          '每个滑块调节一个频段，低音在上，高音在下。预置只是一个起点。',
         presets: {
           flat: '平坦',
           bass: '低音',

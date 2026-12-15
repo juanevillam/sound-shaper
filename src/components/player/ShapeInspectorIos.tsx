@@ -1,7 +1,7 @@
-import { useRef, type ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
 
 import {
-  PanResponder,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -10,13 +10,13 @@ import {
 
 import { RNHostView, VStack } from '@expo/ui/swift-ui';
 import { frame, offset } from '@expo/ui/swift-ui/modifiers';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 
 import { useAppTheme, withAlpha } from '@/core';
-import { EQ_BANDS, EQ_MAX_DB, EQ_MIN_DB } from '@/lib/audioEngine';
 import type { ShapeEffect } from '@/lib/shapeEffects';
 import { SquashPressable } from '@/ui';
 
-import { EqScope, freqX, SCOPE_BLEED_X, SCOPE_HEIGHT } from './ShapeScopesIos';
+import { SCOPE_BLEED_X, SCOPE_HEIGHT } from './ShapeScopesIos';
 
 // ---------------------------------------------------------------------------
 // THE SHAPE SHEET'S INSPECTOR (Juan picked it, 2026-12-14): a row of five
@@ -54,12 +54,16 @@ export const cellWidthOf = (scopeWidth: number): number =>
  */
 export function ScopeRowIos({
   width,
+  swapKey,
   children,
 }: {
   width: number;
+  /** Changes when a different scope is shown; the new one fades in. */
+  swapKey?: string;
   children: ReactElement;
 }) {
   const hostWidth = width + SCOPE_BLEED_X * 2;
+  const reduceMotion = useReducedMotion();
   return (
     <VStack
       modifiers={[
@@ -83,7 +87,14 @@ export function ScopeRowIos({
             collapsable={false}
             style={{ width: hostWidth, height: SCOPE_HEIGHT }}
           >
-            {children}
+            {/* A tile switch fades the new scope in, in step with the
+              native card's own animation — the cut read as "blocks". */}
+            <Animated.View
+              key={swapKey}
+              entering={reduceMotion ? undefined : FadeIn.duration(250)}
+            >
+              {children}
+            </Animated.View>
           </View>
         </RNHostView>
       </VStack>
@@ -106,8 +117,15 @@ export const INSPECTOR_KEYS: readonly InspectorKey[] = [
 
 /** The strip's box — stated, so the native row never waits on a measurement. */
 export const TILE_STRIP_HEIGHT = 54;
-/** Six tiles across a 361pt card on a 393pt iPhone — 49pt each at this gap. */
-const TILE_GAP = 5;
+/**
+ * A TILE IS A FIXED WIDTH AND THE STRIP SCROLLS (Juan, 2026-12-15). Six tiles
+ * divided the card between them, 49pt each on a 393pt iPhone, so "Medium"
+ * filled its tile edge to edge and a seventh effect would have had nowhere to
+ * go. At this width the strip shows four and a half on that screen, and the
+ * half is what says it scrolls — Photos' Adjust strip does the same.
+ */
+const TILE_WIDTH = 68;
+const TILE_GAP = 8;
 const TILE_RADIUS = 10;
 
 /**
@@ -129,10 +147,14 @@ export type Tile = {
 };
 
 /**
- * FIVE TILES IN ONE HOST — one bridged view per native row is the ceiling
- * (docs/standards.md), so the strip is a single RN sub-layout. Tiles SQUASH,
- * the house press for tiles; the selected one takes a filled ground, the way
- * a segmented control's thumb does, in ink rather than accent.
+ * THE TILES IN ONE HOST — one bridged view per native row is the ceiling
+ * (docs/standards.md), so the strip is a single RN sub-layout: a horizontal
+ * `ScrollView` that bleeds to the card's edges and starts its tiles at the
+ * cell's inset, so a scrolled tile passes under the edge rather than being
+ * cut 20pt inside it. Tiles SQUASH, the house press for tiles; the selected
+ * one takes a filled ground, the way a segmented control's thumb does, in
+ * ink rather than accent. A selection made elsewhere (DJ Juan) scrolls its
+ * tile into view.
  */
 export function ShapeTilesIos({
   tiles,
@@ -143,14 +165,42 @@ export function ShapeTilesIos({
   tiles: readonly Tile[];
   selected: InspectorKey;
   onSelect: (key: InspectorKey) => void;
+  /** The CARD's width — the strip bleeds through the cell's insets. */
   width: number;
 }) {
   const { colors, scheme } = useAppTheme();
   const isDark = scheme === 'dark';
-  const tileWidth = (width - TILE_GAP * (tiles.length - 1)) / tiles.length;
   const ink = colors.onSurface;
+  const scroller = useRef<ScrollView>(null);
+  const offsetX = useRef(0);
+
+  useEffect(() => {
+    const index = tiles.findIndex(tile => tile.key === selected);
+    if (index < 0) return;
+    const left = index * (TILE_WIDTH + TILE_GAP);
+    const right = left + TILE_WIDTH + SCOPE_BLEED_X * 2;
+    const visible = offsetX.current;
+    if (left < visible) {
+      scroller.current?.scrollTo({ x: left, animated: true });
+    } else if (right > visible + width) {
+      scroller.current?.scrollTo({ x: right - width, animated: true });
+    }
+    // Tiles change their values constantly; only a new selection scrolls.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, width]);
+
   return (
-    <View style={[styles.strip, { width, height: TILE_STRIP_HEIGHT }]}>
+    <ScrollView
+      ref={scroller}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      onScroll={event => {
+        offsetX.current = event.nativeEvent.contentOffset.x;
+      }}
+      scrollEventThrottle={32}
+      style={{ width, height: TILE_STRIP_HEIGHT }}
+      contentContainerStyle={styles.strip}
+    >
       {tiles.map(tile => {
         const on = tile.key === selected;
         return (
@@ -159,7 +209,7 @@ export function ShapeTilesIos({
             onPress={() => onSelect(tile.key)}
             accessibilityLabel={tile.a11yLabel}
             accessibilityState={{ selected: on }}
-            style={{ width: tileWidth }}
+            style={{ width: TILE_WIDTH }}
           >
             <View
               style={[
@@ -195,138 +245,26 @@ export function ShapeTilesIos({
           </SquashPressable>
         );
       })}
-    </View>
-  );
-}
-
-// ── The Equalizer, edited on its own curve ───────────────────────────────
-
-/** Finger travel per dB — relative, so the 48pt scope is not the ruler. */
-const PT_PER_DB = 3;
-
-/**
- * THE CURVE IS THE CONTROL. Touch near a band's point and drag up or down;
- * the band follows in whole dB. The drag is RELATIVE (`PT_PER_DB`), so the
- * scope's 48pt height does not limit the precision, and the band is chosen
- * once, at touch-down, by the nearest point — a drag that wanders sideways
- * keeps the band it started on.
- *
- * VoiceOver gets five adjustable elements over the five points, each swiping
- * its band a dB at a time, with the band and its value spoken.
- */
-export function EqCurveEditorIos({
-  gains,
-  playing,
-  width,
-  bandLabels,
-  onBandChange,
-}: {
-  gains: readonly number[];
-  playing: boolean;
-  width: number;
-  bandLabels: readonly string[];
-  onBandChange: (index: number, db: number) => void;
-}) {
-  const gainsRef = useRef(gains);
-  gainsRef.current = gains;
-  const onChangeRef = useRef(onBandChange);
-  onChangeRef.current = onBandChange;
-  const widthRef = useRef(width);
-  widthRef.current = width;
-  const drag = useRef<{ band: number; startDb: number } | null>(null);
-
-  const nearestBand = (hostX: number): number => {
-    const x = hostX - SCOPE_BLEED_X;
-    let best = 0;
-    let bestDistance = Infinity;
-    EQ_BANDS.forEach((band, i) => {
-      const d = Math.abs(freqX(band.hz, widthRef.current) - x);
-      if (d < bestDistance) {
-        bestDistance = d;
-        best = i;
-      }
-    });
-    return best;
-  };
-
-  const responder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onStartShouldSetPanResponderCapture: () => true,
-      onMoveShouldSetPanResponderCapture: () => true,
-      onPanResponderTerminationRequest: () => false,
-      onShouldBlockNativeResponder: () => true,
-      onPanResponderGrant: event => {
-        const band = nearestBand(event.nativeEvent.locationX);
-        drag.current = { band, startDb: gainsRef.current[band] ?? 0 };
-      },
-      onPanResponderMove: (_, state) => {
-        const current = drag.current;
-        if (!current) return;
-        const next = Math.round(
-          Math.min(
-            EQ_MAX_DB,
-            Math.max(EQ_MIN_DB, current.startDb - state.dy / PT_PER_DB),
-          ),
-        );
-        if (next !== gainsRef.current[current.band]) {
-          onChangeRef.current(current.band, next);
-        }
-      },
-      onPanResponderRelease: () => {
-        drag.current = null;
-      },
-      onPanResponderTerminate: () => {
-        drag.current = null;
-      },
-    }),
-  ).current;
-
-  const hostWidth = width + SCOPE_BLEED_X * 2;
-  const signed = (db: number) => (db > 0 ? `+${db}` : `${db}`);
-  return (
-    <View
-      style={{ width: hostWidth, height: SCOPE_HEIGHT }}
-      {...responder.panHandlers}
-    >
-      <EqScope gains={gains} playing={playing} width={width} />
-      {EQ_BANDS.map((band, i) => (
-        <View
-          key={band.hz}
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel={bandLabels[i] ?? band.label}
-          accessibilityValue={{ text: `${signed(gains[i] ?? 0)} dB` }}
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={event => {
-            const db = gains[i] ?? 0;
-            const step = event.nativeEvent.actionName === 'increment' ? 1 : -1;
-            const next = Math.min(EQ_MAX_DB, Math.max(EQ_MIN_DB, db + step));
-            if (next !== db) onBandChange(i, next);
-          }}
-          style={[
-            styles.a11yBand,
-            { left: SCOPE_BLEED_X + freqX(band.hz, width) - 22 },
-          ]}
-        />
-      ))}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  strip: { flexDirection: 'row', gap: TILE_GAP },
+  strip: {
+    flexDirection: 'row',
+    gap: TILE_GAP,
+    paddingHorizontal: SCOPE_BLEED_X,
+  },
   tile: {
     borderRadius: TILE_RADIUS,
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
   },
   tileLabel: { fontSize: 13, lineHeight: 18 },
-  // Footnote over Caption 2 — named rungs (13/18, 11/13): six tiles leave
-  // 45pt for a value, and "Medium" at Caption 1 is 44.
-  tileValue: { fontSize: 11, lineHeight: 13 },
-  a11yBand: { position: 'absolute', top: 0, width: 44, height: SCOPE_HEIGHT },
+  // Footnote over Caption 1 — named rungs (13/18, 12/16). Caption 2 was
+  // forced by six tiles sharing the card; a fixed tile has room again.
+  tileValue: { fontSize: 12, lineHeight: 16 },
 });

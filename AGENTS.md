@@ -1165,17 +1165,32 @@ control, and the sheet is four cards that fit one iPhone screen:
   in dB when shaped by hand), muted at the default and in ink otherwise.
   Drawn gauges were tried first — three level bars, and a five-dot sparkline
   for the EQ — and rejected by Juan: decoration, and the sparkline repeated
-  the curve the card draws. Under the tiles is ONE card at a fixed height for the selected tile: its live
+  the curve the card draws. Under the tiles is ONE card for the selected tile: its live
   scope, its control, and a description held to a two-line minimum. An
-  effect's control is a segmented Off/Low/Medium/High; the Equalizer's is its
-  own curve, dragged point by point (relative, 3pt per dB, band chosen at
-  touch-down) with the Presets menu under it. The header names the tile and
-  its value. VoiceOver gets the tiles as selected/unselected buttons and the
-  curve as five adjustables. `components/player/ShapeInspectorIos.tsx`.
+  effect's control is a segmented Off/Low/Medium/High; the Equalizer's is
+  five native `Slider`s, one per band (whole dB, value beside each), with the
+  Presets menu under them, so its card is the tall one. The header names the
+  tile and its value. VoiceOver gets the tiles as selected/unselected buttons.
+  `components/player/ShapeInspectorIos.tsx`.
+  **THE CURVE IS NOT A CONTROL ANY MORE** (Juan, 2026-12-15). It was dragged
+  point by point, and a vertical drag inside a sheet is the sheet's own
+  gesture: up scrolled it, down closed it. A horizontal slider cannot compete
+  with either. The points on the curve were the drag handles and went with it.
+  **THE TILES ARE A FIXED 68pt AND THE STRIP SCROLLS** (same day). Six tiles
+  sharing the card left "Medium" filling its tile edge to edge and nowhere for
+  a seventh effect; the strip bleeds to the card's edges and shows four and a
+  half tiles on a 393pt iPhone, the half saying it scrolls. A selection made
+  by DJ Juan scrolls its tile into view.
+  **CHANGES OF SHAPE ANIMATE** (same day): the Intensity row and the card's
+  content take SwiftUI's `animation(Animation.smooth)` keyed on what changed,
+  and the RN scope crossfades on a tile switch (`ScopeRowIos`'s `swapKey`).
+  Apple animates a grouped list's rows in and out; stepping them read as
+  "blocks".
   **The scope's host keeps ONE stable child view and swaps what is inside
   it**: in a sheet `RNHostView` binds its touch handler to its first child
   once, on appear, so swapping that child on a tile switch left it bound to
-  a dead view — the scope stopped drawing and the EQ drag died.
+  a dead view — the scope stopped drawing and the EQ drag (since removed)
+  died.
 - **DJ Juan** — still here until it gets its own surface. While it mixes, the
   inspector shows the tile it is moving; the native auto-scroll that did that
   job (`scrollSheetSection`) is deleted with nothing left to scroll.
@@ -1241,10 +1256,12 @@ source. Like Bass Boost it exists only while on: turning it on or off is a
 rewire under a 60 ms mute of `orbitTrim`, and the oscillator is built fresh each
 time (it only advances while pulled, so one left standing would freeze
 mid-lap). A level change steps the LFO's rate (continuous in position) and
-ramps the width. The 8D scope draws the pan over the last 12 s as a trace, read
-from the engine's own phase bookkeeping (`audioEngine.orbitState()`), so the
-picture follows what is heard. Six tiles across a 393pt screen took the tile
-value down to Caption 2 (11/13) and the gap to 5.
+ramps the width. The 8D scope draws the pan over the last 12 s as a trace. Its phase is
+its own clock, advanced at a glided lap rate and pulled onto the engine's
+(`audioEngine.orbitState()`) by the wrapped difference: it used to BE the
+engine's phase, which restarts at 0 whenever the oscillator is rebuilt and
+froze at Off, so every level change jumped (Juan: "it flickers and
+re-renders"). Off keeps the last level's lap and only flattens the trace.
 
 **THE SUMMARY AND THE TROPHY AGREE.** While a Style holds, the Shape summary
 prints its name in place of the speed and pitch terms; every add-on prints
