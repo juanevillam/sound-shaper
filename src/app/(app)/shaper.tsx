@@ -39,17 +39,11 @@ import {
   type Tile,
 } from '@/components/player/ShapeInspectorIos';
 import {
-  bassBoostDb,
   BassBoostScope,
   EchoScope,
   EightDScope,
-  echoTapDb,
   EqScope,
-  eqExtremeDb,
-  formatSignedDb,
-  nextRoom1kDb,
   NextRoomScope,
-  reverbDecayLabel,
   ReverbScope,
 } from '@/components/player/ShapeScopesIos';
 import { SheetScreen } from '@/components/ui/SheetScreenIos';
@@ -74,6 +68,14 @@ import {
 } from '@/lib/player';
 import { EIGHT_D_LEVELS } from '@/lib/shapeDsp';
 import { type ShapeEffect } from '@/lib/shapeEffects';
+import {
+  bassBoostDb,
+  echoTapDb,
+  eqExtremeDb,
+  formatSignedDb,
+  nextRoom1kDb,
+  reverbDecayLabel,
+} from '@/lib/shapeScopes';
 import {
   isStyleId,
   isStyleIntensity,

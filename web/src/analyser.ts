@@ -1,4 +1,5 @@
-export { sampleAudio, stepEnvelope, type AudioSample } from '@app/lib/analyser';
+export { sampleAudio, type AudioSample } from '@app/lib/analyser';
+export { stepEnvelope } from '@app/lib/envelope';
 
 export const prefersReducedMotion = (): boolean =>
   typeof matchMedia === 'function' &&

@@ -21,9 +21,10 @@
 // NOTHING HERE IS RANDOM: the same set over the same song is the same show.
 // ---------------------------------------------------------------------------
 
+import { type DjStage } from './director';
 import { rng, type DjState } from './plan';
 import { DJ_COLUMNS, DJ_ROWS } from './setLibrary';
-import { type Pulse, type PulseGait } from './stage';
+import { nextPulse, pulseGait, type Pulse, type PulseGait } from './stage';
 
 export type Figure =
   /** Out from the playing pad, all ways, or along its row and column. */
@@ -347,4 +348,203 @@ export function lightAt(
   const band = off > 0 ? off / gait.edge : off / gait.tail;
   if (band > 2.4 || band < -2.4) return 0;
   return strength * shade * Math.exp(-band * band);
+}
+
+// --- Running it -----------------------------------------------------------
+//
+// What the app's `usePadShow` and the web's `padShow` both do, apart from the
+// clock they do it on.
+
+/** A pad just picked always answers with a ring this strong. */
+const PICK = 0.9;
+/** The most figures on the grid at once. */
+const MOST = 12;
+/** How much the playing pad jumps on a beat. */
+export const KICK = { size: 0.07, upMs: 50, downMs: 260 };
+/** Below this share of the song's own peak, a beat is not worth lighting. */
+const QUIET = 0.12;
+/** How far ahead of its beat a cue is sent, to wait for it. */
+const LOOKAHEAD_S = 0.3;
+/** How often the next beat is looked for. */
+export const LOOK_MS = 60;
+/** Beats closer than this, in real seconds, are lit one in two. */
+const FASTEST_S = 0.34;
+/** Where a ring starts, in pads, so it is ON the next pad on the beat. */
+const RING_START = 0.9;
+/** The part of the spectrum the bars are drawn from. */
+const BAND_HZ = { low: 45, high: 13500 };
+
+/** Where the light leaves from, and the shape of a pad, for round rings. */
+export type Origin = Pick<Cue, 'column' | 'row' | 'wide' | 'tall'>;
+export const originOf = (
+  setId: number,
+  width: number,
+  height: number,
+): Origin => {
+  const w = width / DJ_COLUMNS;
+  const h = height / DJ_ROWS;
+  return {
+    column: (setId - 1) % DJ_COLUMNS,
+    row: Math.floor((setId - 1) / DJ_COLUMNS),
+    wide: (w * 2) / (w + h),
+    tall: (h * 2) / (w + h),
+  };
+};
+
+/** What to light, how loud the moment is, and how long until it is heard. */
+export type Call = {
+  steps: ShowStep[];
+  loud: number;
+  levels: number[];
+  wait: number;
+};
+
+/** A pad just picked, or one a shuffle or a cut landed on. */
+export const PICKED: Call = {
+  steps: [
+    {
+      figure: 'ring',
+      strength: PICK,
+      flip: false,
+      seed: 0,
+      step: 0,
+      picture: 0,
+    },
+  ],
+  loud: 1,
+  levels: [],
+  wait: 0,
+};
+
+/** A call, as the cues that light it. */
+export function cuesOf(
+  { levels, loud, steps, wait }: Call,
+  look: DjState | null,
+  origin: Origin,
+): Cue[] {
+  const gait = pulseGait(look);
+  return steps.flatMap((step): Cue[] => {
+    const cue: Cue = {
+      ...step,
+      ...origin,
+      gait,
+      levels,
+      wait,
+      strength: Math.min(1, step.strength * gait.weight * loud),
+      front: step.figure === 'ring' || step.figure === 'cross' ? RING_START : 0,
+    };
+    // An echo is the same thing again, a step behind and fainter.
+    return gait.echoes && step.figure !== 'picture'
+      ? [
+          {
+            ...cue,
+            front: cue.front - gait.echoes,
+            strength: cue.strength * 0.55,
+          },
+          cue,
+        ]
+      : [cue];
+  });
+}
+
+/** How far the playing pad jumps for these. */
+export const kickOf = (cues: readonly Cue[]): number =>
+  Math.max(...cues.map(cue => cue.strength)) * KICK.size;
+
+/** New cues over the ones still going. */
+export function addCues(now: Cue[], add: Cue[], picked: boolean): Cue[] {
+  'worklet';
+  // The pad that was left steps back, so the new one is the one seen.
+  const before = picked
+    ? now.map(cue => ({ ...cue, strength: cue.strength * 0.35 }))
+    : now;
+  return [...before, ...add].slice(-MOST);
+}
+
+/** Every cue `passed` seconds on, without the ones that are over. */
+export function moveCues(cues: readonly Cue[], passed: number): Cue[] {
+  'worklet';
+  const next: Cue[] = [];
+  for (const cue of cues) {
+    // A dropped frame may slow a wave; it may not put off a beat.
+    const wait = cue.wait - passed;
+    const moved = wait > 0 ? 0 : Math.min(0.05, Math.min(passed, -wait));
+    const front = cue.front + moved * cue.gait.speed;
+    if (front < reachOf(cue.figure)) next.push({ ...cue, front, wait });
+  }
+  return next;
+}
+
+/** The lap 8D's light is on, `passed` seconds on from `spin`. */
+export function moveSpin(
+  spin: number,
+  cues: readonly Cue[],
+  passed: number,
+): number {
+  'worklet';
+  const { lapS } = cues[cues.length - 1].gait;
+  return (spin + (passed / lapS) * 2 * Math.PI) % (2 * Math.PI);
+}
+
+/**
+ * How lit pad `i` (from 0) is, 0 to 1, in steps too small to see: a pad told
+ * the same thing twice does nothing.
+ */
+export function litBy(cues: readonly Cue[], i: number, spin: number): number {
+  'worklet';
+  let lit = 0;
+  for (const cue of cues) {
+    if (cue.wait > 0) continue;
+    lit += lightAt(cue, i % DJ_COLUMNS, Math.floor(i / DJ_COLUMNS), spin);
+  }
+  return lit < 0.01 ? 0 : Math.round(lit * 64) / 64;
+}
+
+/**
+ * EVERY BEAT, CALLED A LITTLE AHEAD OF ITSELF to wait for it. Ask `next` every
+ * `LOOK_MS` with the place the SPEAKER is at; it answers once a beat.
+ */
+export function watchBeats(
+  stage: DjStage,
+  sample: (
+    bands: Float32Array,
+    lowHz: number,
+    highHz: number,
+  ) => { active: boolean; rms: number },
+) {
+  const bands = new Float32Array(DJ_COLUMNS);
+  let due = -1;
+  let peak = 0.05;
+  /** How loud the last beat's worth was: a beat is sent before it sounds. */
+  let recent = 0;
+  return {
+    /** The place or the speed changed: what was called no longer stands. */
+    forget: () => {
+      due = -1;
+    },
+    next: (heardS: number, rate: number, look: DjState | null): Call | null => {
+      const { active: heard, rms } = sample(bands, BAND_HZ.low, BAND_HZ.high);
+      peak = Math.max(0.02, rms, peak * 0.997);
+      recent = Math.max(heard ? rms / peak : 0, recent * 0.89);
+      const beatS = stage.beatS / rate;
+      const every = beatS > 0 && beatS < FASTEST_S ? 2 : 1;
+      const pulse = nextPulse(stage, Math.max(heardS, due + 0.05), every);
+      if (!pulse) return null;
+      const inS = (pulse.atS - heardS) / rate;
+      if (inS > LOOKAHEAD_S) return null;
+      due = pulse.atS;
+      if (recent < QUIET && !pulse.arrival) return null;
+      const steps = directShow(stage.setId, look, pulse);
+      if (!steps.length) return null;
+      return {
+        steps,
+        loud: 0.6 + 0.4 * Math.min(1, recent),
+        // Music falls away toward the treble; tilted back for the bars.
+        levels: Array.from(bands, (band, i) =>
+          Math.min(1, band ** 1.3 * (0.85 + 0.2 * i)),
+        ),
+        wait: Math.max(0, inS),
+      };
+    },
+  };
 }

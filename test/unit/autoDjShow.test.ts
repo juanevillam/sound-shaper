@@ -4,9 +4,15 @@ import { type DjStage } from '../../src/lib/autoDj/director';
 import { restState, type DjState } from '../../src/lib/autoDj/plan';
 import { DJ_COLUMNS, DJ_ROWS } from '../../src/lib/autoDj/setLibrary';
 import {
+  addCues,
+  cuesOf,
   directShow,
   lightAt,
+  litBy,
+  moveCues,
+  originOf,
   reachOf,
+  watchBeats,
   PICTURES,
   type Cue,
   type Figure,
@@ -185,5 +191,90 @@ describe('lightAt', () => {
     for (const picture of Object.values(PICTURES)) {
       expect(picture).toHaveLength(DJ_COLUMNS * DJ_ROWS);
     }
+  });
+});
+
+describe('the show, run', () => {
+  /** A minute of it at 60 frames a second: how lit each frame's pads are. */
+  const run = (setId: number, rate: number) => {
+    const look = { ...restState(), rate };
+    const beats = watchBeats({ ...stage, setId }, bands => {
+      bands.fill(0.6);
+      return { active: true, rms: 0.3 };
+    });
+    const frames: { atS: number; lit: number[] }[] = [];
+    let cues: Cue[] = [];
+    for (let f = 0; f < 3600; f += 1) {
+      const atS = (f / 60) * rate;
+      if (f % 4 === 0) {
+        const call = beats.next(atS, rate, look);
+        if (call)
+          cues = addCues(
+            cues,
+            cuesOf(call, look, originOf(setId, 370, 490)),
+            false,
+          );
+      }
+      cues = moveCues(cues, 1 / 60);
+      const now = cues;
+      frames.push({
+        atS,
+        lit: Array.from({ length: 70 }, (_, i) => litBy(now, i, 0)),
+      });
+    }
+    return frames;
+  };
+
+  // For photosensitive people. A flash is light RISING: pads trading places,
+  // half of them fading as the other half light, are not one.
+  it('never lifts the whole grid at once more than once a bar', () => {
+    for (let setId = 1; setId <= 70; setId += 3)
+      for (const rate of [0.65, 1, 1.35]) {
+        const frames = run(setId, rate);
+        let last = -Infinity;
+        for (let f = 3; f < frames.length; f += 1) {
+          const then = frames[f - 3].lit;
+          const rising = frames[f].lit.filter((l, i) => l - then[i] > 0.1);
+          if (rising.length < 63 || frames[f].atS - last < 0.1) continue;
+          // A bar of this song is two seconds of it.
+          expect(frames[f].atS - last).toBeGreaterThan(1.9);
+          last = frames[f].atS;
+        }
+      }
+  }, 20_000);
+
+  it('never flashes any pad more than three times a second', () => {
+    for (let setId = 1; setId <= 70; setId += 9)
+      for (const rate of [0.65, 1, 1.35]) {
+        const frames = run(setId, rate);
+        for (let pad = 0; pad < 70; pad += 1) {
+          const rises: number[] = [];
+          let low = 0;
+          let up = false;
+          for (const { atS, lit } of frames) {
+            const l = lit[pad];
+            if (up ? l < 0.1 : l - low > 0.2) {
+              up = !up;
+              if (up) rises.push(atS / rate);
+              low = l;
+            } else if (!up) low = Math.min(low, l);
+          }
+          for (let i = 3; i < rises.length; i += 1)
+            expect(rises[i] - rises[i - 3]).toBeGreaterThan(0.95);
+        }
+      }
+  }, 20_000);
+
+  it('lights a beat on it, within a frame', () => {
+    const frames = run(3, 1);
+    const jumps = frames.filter(
+      ({ lit }, i) =>
+        i > 0 && lit.some((l, pad) => l - frames[i - 1].lit[pad] > 0.4),
+    );
+    expect(jumps.length).toBeGreaterThan(40);
+    const off = jumps.map(
+      ({ atS }) => Math.abs(atS / 0.5 - Math.round(atS / 0.5)) * 0.5,
+    );
+    expect(off.filter(o => o <= 0.04).length / off.length).toBeGreaterThan(0.8);
   });
 });

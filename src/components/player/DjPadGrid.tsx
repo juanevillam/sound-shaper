@@ -19,6 +19,25 @@ import { useAppTheme, withAlpha } from '@/core';
 import { useI18n } from '@/i18n';
 import type { DjStage } from '@/lib/autoDj/director';
 import {
+  AWAY,
+  BRIGHTEST,
+  GRID_MIN_HEIGHT,
+  HEAD_REST_ALPHA,
+  LENS,
+  LENS_CLOSE_MS,
+  LENS_SPRING,
+  NUMBER_ALPHA,
+  PAD_GAP,
+  padAt,
+  padFill,
+  REST_MS,
+  SET_OFF,
+  touched,
+  touchOn,
+  UNDER,
+  type Touch,
+} from '@/lib/autoDj/pads';
+import {
   DJ_COLUMNS,
   DJ_FAMILIES,
   DJ_ROWS,
@@ -47,33 +66,6 @@ import { usePadShow } from './usePadShow';
 // nothing on the grid is a colour.
 // ---------------------------------------------------------------------------
 
-/** Between two pads, as a share of nothing: a fixed hairline of ground. */
-const PAD_GAP = 4;
-/**
- * The least a row of pads takes, gap included. Where the screen has more they
- * share it; where it has less they keep this and the sheet scrolls.
- */
-const ROW_MIN = 38;
-/** Shorter than this, the pads scroll. */
-export const GRID_MIN_HEIGHT = ROW_MIN * DJ_ROWS;
-/** A pad's own fill, calmest row to wildest. */
-const FILL = { from: 0.05, to: 0.17 };
-/** The ink of the numbers and the column heads. */
-const NUMBER_ALPHA = 0.95;
-const HEAD_REST_ALPHA = 0.6;
-
-/** A lit pad's light, at most: past this its number stops reading. */
-const BRIGHTEST = { dark: 0.47, light: 0.38 };
-/**
- * UNDER THE FINGER the pads swell like the Mac's Dock: the one touched most,
- * its neighbours less, all of them making room. In pads' own sizes.
- */
-const LENS = { grow: 0.62, push: 0.34, reach: 2.2 };
-/** How long a finger rests, and how far it sets off, before the lens opens. */
-const REST_MS = 110;
-const SET_OFF = 8;
-/** How lit by the finger a pad is when it is the one under it. */
-const UNDER = 0.4;
 const PIXELS = PixelRatio.get();
 
 const cellOf = (id: number) =>
@@ -87,25 +79,11 @@ const cellOf = (id: number) =>
   }) as const;
 
 /**
- * What one pad is told about a finger: how near it is, 1 under it to 0 at
- * `LENS.reach`, and how far to move out of its way, in points.
- *
  * A PAD HEARS ONLY WHAT IS ITS OWN. Reading the finger directly, all 70 worked
  * out their place on every frame of a slide to learn that nothing had changed,
  * and a fast one fell behind (Juan, on his iPhone 15, 2026-12-15). One reaction
- * does it for them, and writes to the dozen or so pads it concerns. The reach
- * ENDS, smoothly, for the same reason: a curve that never quite gets to zero
- * concerns them all.
+ * does it for them, and writes to the dozen or so pads it concerns.
  */
-type Touch = { near: number; right: number; down: number };
-const AWAY: Touch = { near: 0, right: 0, down: 0 };
-
-/** How lit the finger makes a pad: the one it is on is all but the ink. */
-const touched = (near: number): number => {
-  'worklet';
-  return near * near * near * near;
-};
-
 const Pad = memo(function Pad({
   kick,
   light,
@@ -125,7 +103,6 @@ const Pad = memo(function Pad({
 }) {
   const { t } = useI18n();
   const { colors, scheme } = useAppTheme();
-  const heat = (set.heat - 1) / (DJ_ROWS - 1);
   const on = state === 'on';
   const most = BRIGHTEST[scheme];
   const ground = colors.background;
@@ -196,7 +173,7 @@ const Pad = memo(function Pad({
                 {
                   backgroundColor: withAlpha(
                     colors.onSurface,
-                    FILL.from + (FILL.to - FILL.from) * heat,
+                    padFill(set.heat),
                   ),
                 },
               ]}
@@ -327,24 +304,11 @@ export function DjPadGrid({
   useAnimatedReaction(
     () => ({ at: open.value, px: x.value, py: y.value }),
     ({ at, px, py }) => {
-      const w = width.value / DJ_COLUMNS;
-      const h = height.value / DJ_ROWS;
       for (let i = 0; i < touches.length; i += 1) {
         const touch = touches[i];
-        const right = ((i % DJ_COLUMNS) + 0.5) * w - px;
-        const down = (Math.floor(i / DJ_COLUMNS) + 0.5) * h - py;
-        const far =
-          ((right / w) ** 2 + (down / h) ** 2) / (LENS.reach * LENS.reach);
-        if (at < 0.002 || far >= 1) {
-          if (touch.value.near) touch.value = AWAY;
-          continue;
-        }
-        const near = at * (1 - far) * (1 - far);
-        touch.value = {
-          near,
-          right: right * LENS.push * near,
-          down: down * LENS.push * near,
-        };
+        const now = touchOn(i, px, py, at, width.value, height.value);
+        if (now) touch.value = now;
+        else if (touch.value.near) touch.value = AWAY;
       }
     },
   );
@@ -377,11 +341,7 @@ export function DjPadGrid({
   const gesture = useMemo(() => {
     const at = (px: number, py: number) => {
       'worklet';
-      const column = Math.floor((px / width.value) * DJ_COLUMNS);
-      const row = Math.floor((py / height.value) * DJ_ROWS);
-      return column < 0 || column >= DJ_COLUMNS || row < 0 || row >= DJ_ROWS
-        ? 0
-        : row * DJ_COLUMNS + column + 1;
+      return padAt(px, py, width.value, height.value);
     };
     const move = (px: number, py: number) => {
       'worklet';
@@ -397,14 +357,14 @@ export function DjPadGrid({
       under.value = 0;
       move(px, py);
       if (!reduceMotion) {
-        open.value = withSpring(1, { damping: 20, mass: 0.4, stiffness: 320 });
+        open.value = withSpring(1, LENS_SPRING);
       }
     };
     const end = (picked: boolean) => {
       'worklet';
       const id = under.value;
       under.value = 0;
-      open.value = withTiming(0, { duration: 240 });
+      open.value = withTiming(0, { duration: LENS_CLOSE_MS });
       runOnJS(hover)(null);
       if (picked && id) runOnJS(onPick)(id);
     };
@@ -427,7 +387,9 @@ export function DjPadGrid({
           end(done);
         });
     const rested = follow(
-      Gesture.Pan().activateAfterLongPress(scrolls ? 180 : REST_MS),
+      Gesture.Pan().activateAfterLongPress(
+        scrolls ? REST_MS.scrolling : REST_MS.still,
+      ),
     );
     const sideways = Gesture.Pan().activeOffsetX([-SET_OFF, SET_OFF]);
     const setOff = follow(

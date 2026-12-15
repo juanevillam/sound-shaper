@@ -8,17 +8,14 @@ import { Stack, router } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  DjFamilyHeads,
-  DjPadGrid,
-  GRID_MIN_HEIGHT,
-} from '@/components/player/DjPadGrid';
+import { DjFamilyHeads, DjPadGrid } from '@/components/player/DjPadGrid';
 import { SheetScreen } from '@/components/ui/SheetScreenIos';
 import { SKELETON_DELAY_MS } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Text';
 import { SCREEN_PADDING, useAppTheme, withAlpha } from '@/core';
 import { useI18n } from '@/i18n';
 import type { EffectLevel } from '@/lib/audioEngine';
+import { GRID_MIN_HEIGHT } from '@/lib/autoDj/pads';
 import {
   ACTIVE_AUTO_DJ_MODES,
   isActiveAutoDjMode,

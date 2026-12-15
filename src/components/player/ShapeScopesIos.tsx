@@ -13,32 +13,56 @@ import Svg, {
 } from 'react-native-svg';
 
 import { useAppTheme } from '@/core';
-import { sampleAudio, stepEnvelope } from '@/lib/analyser';
+import { sampleAudio } from '@/lib/analyser';
 import { audioEngine } from '@/lib/audioEngine';
-import { coefficientsFor, magnitudeAt } from '@/lib/eqResponse';
+import { type EffectLevel } from '@/lib/shapeDsp';
 import {
-  BASS_BOOST_HZ,
-  BASS_BOOST_LEVELS,
-  ECHO_LEVELS,
-  EIGHT_D_LEVELS,
-  EQ_BANDS,
-  EQ_MAX_DB,
-  NEXT_ROOM_LEVELS,
-  NEXT_ROOM_SHELF_HZ,
-  REVERB_LEVELS,
-  type EffectLevel,
-} from '@/lib/shapeDsp';
+  BASS_SPANS,
+  bassPath,
+  bassPose,
+  ECHO_SPANS,
+  echoPath,
+  echoPose,
+  EQ_SPANS,
+  eqPath,
+  eqPose,
+  FADE,
+  FILL,
+  glideRests,
+  GLOW,
+  ORBIT_DOT_R,
+  ORBIT_SPANS,
+  orbitPath,
+  orbitPose,
+  restingWave,
+  REVERB_SPANS,
+  reverbPath,
+  reverbPose,
+  ROOM_SPANS,
+  roomPath,
+  roomPose,
+  SCOPE_HEIGHT,
+  scopeOpacities,
+  stepGlide,
+  stepOrbit,
+  stepWave,
+  TRACE_WIDTH,
+  WAVE,
+  waveRests,
+  type ScopePath,
+} from '@/lib/shapeScopes';
+
+export { SCOPE_HEIGHT } from '@/lib/shapeScopes';
 
 /**
  * STUDIO PARAMETER SCOPES (iOS) — Equalizer, Echo, Reverb, Bass Boost, 8D and
- * Next Room, over one shared `LiveWave`.
+ * Next Room, over one shared `LiveWave`. Every curve is `lib/shapeScopes.ts`,
+ * which the web draws from too; this strokes them with react-native-svg.
  *
  * - A SCOPE DRAWS ITS OWN CURVE AND NO OTHER LINE. Each used to carry a zero
  *   line and band gridlines as well, which stacked up with the dividers as
  *   rows of horizontal lines (Juan, 2026-12-15). The one divider under it is
  *   `LiveWave`'s.
- * - Every trace stays within `[LINE_PAD_Y, SCOPE_HEIGHT - LINE_PAD_Y]`, clear
- *   of the controls above and below it.
  * - Spring glide (`useGlide`) — ONE motion per change. An "edit wake" used
  *   to lift a paused scope to its playing pose for 650 ms after every change
  *   and drop it back, so each level switch moved twice (Juan, 2026-12-15:
@@ -46,8 +70,6 @@ import {
  * - The live wave stops its `rAF` completely once paused and settled.
  */
 
-export const SCOPE_HEIGHT = 64;
-const LINE_PAD_Y = 6.5;
 /**
  * Standard iOS 26 inset-grouped Form top cell inset (`15pt`) and horizontal
  * bleed (`20pt`): extending the SVG viewBox upward by `15pt` (`BLEED_TOP`) and
@@ -59,30 +81,11 @@ const LINE_PAD_Y = 6.5;
  */
 const BLEED_TOP = 15;
 export const SCOPE_BLEED_X = 20;
-const WAVE_OVERSCAN_X = 14;
 const SVG_HEIGHT = SCOPE_HEIGHT + BLEED_TOP;
-/** Where every fill and the live wave end: on the divider. */
-const FILL_BOTTOM_Y = SCOPE_HEIGHT - 0.5;
-/**
- * WHERE A CURVE THAT FALLS TO NOTHING RUNS FLAT: well clear of the divider, so
- * the whole wave is seen, with room under it for its fade (Juan, 2026-12-15).
- * Three tries got here. 6pt of room cut the fade short, and the wave looked
- * hung over a gap; standing the curves ON the divider closed the gap and hid
- * the foot of every wave in that line.
- */
-const TRACE_FLOOR_Y = SCOPE_HEIGHT - 20;
 
-/**
- * A FILL'S FADE, EASED: it lets go slowly all the way down to the divider. A
- * straight ramp has a visible end, however long it is.
- */
-const FADE = [
-  ['0%', 1],
-  ['30%', 0.66],
-  ['60%', 0.28],
-  ['82%', 0.08],
-  ['100%', 0],
-] as const;
+/** iOS's own separator on a dark sheet's card, sampled off this Form. */
+const SHEET_SEPARATOR_DARK = '#404043';
+
 const fadeStops = (color: string, opacity: number) =>
   FADE.map(([offset, share]) => (
     <Stop
@@ -93,17 +96,6 @@ const fadeStops = (color: string, opacity: number) =>
     />
   ));
 
-/** iOS's own separator on a dark sheet's card, sampled off this Form. */
-const SHEET_SEPARATOR_DARK = '#404043';
-
-const NYQUIST = 24000;
-const F_LO = 40;
-const F_HI = 16000;
-const SPEC_LO = 45;
-const SPEC_HI = 13500;
-const NODE_R = 2;
-const SPRING_OMEGA = 19;
-
 const isAppBackgrounded = (): boolean =>
   AppState.currentState !== 'active' && AppState.currentState !== 'unknown';
 
@@ -111,90 +103,51 @@ export function useGlide(
   target: readonly number[],
   spans: readonly number[],
   reduceMotion = false,
-): { values: number[]; moving: boolean } {
+): number[] {
   const key = target.join('|');
   const goal = useRef<number[]>([...target]);
   goal.current = [...target];
   const pos = useRef<number[]>([...target]);
   const vel = useRef<number[]>(target.map(() => 0));
-  const [frame, setFrame] = useState(() => ({
-    values: [...target],
-    moving: false,
-  }));
+  const [values, setValues] = useState(() => [...target]);
 
   useEffect(() => {
     const to = goal.current;
-    if (pos.current.length !== to.length) {
-      pos.current = [...to];
-      vel.current = to.map(() => 0);
-    }
-
-    const alreadySettled = to.every((g, i) => {
-      const span = spans[i] || 1;
-      return (
-        Math.abs((pos.current[i] ?? g) - g) <= span * 0.0008 &&
-        Math.abs(vel.current[i] ?? 0) <= span * 0.01
+    const rest = () => {
+      pos.current = [...goal.current];
+      vel.current = goal.current.map(() => 0);
+      setValues(prev =>
+        prev.some((v, i) => v !== goal.current[i]) ? [...goal.current] : prev,
       );
-    });
-
-    if (alreadySettled || reduceMotion || isAppBackgrounded()) {
-      pos.current = [...to];
-      vel.current = to.map(() => 0);
-      setFrame(prev =>
-        prev.moving || prev.values.some((v, i) => v !== to[i])
-          ? { values: [...to], moving: false }
-          : prev,
-      );
+    };
+    if (
+      pos.current.length !== to.length ||
+      glideRests(pos.current, vel.current, to, spans) ||
+      reduceMotion ||
+      isAppBackgrounded()
+    ) {
+      rest();
       return;
     }
 
     let raf = 0;
     let last = performance.now();
-
-    const snap = () => {
-      cancelAnimationFrame(raf);
-      pos.current = [...goal.current];
-      vel.current = goal.current.map(() => 0);
-      setFrame({ values: [...goal.current], moving: false });
-    };
-
     const sub = AppState.addEventListener('change', nextState => {
-      if (nextState !== 'active') snap();
+      if (nextState === 'active') return;
+      cancelAnimationFrame(raf);
+      rest();
     });
-
     const tick = (now: number) => {
       const dt = Math.max(0.001, Math.min(0.1, (now - last) / 1000));
       last = now;
-      const exp = Math.exp(-SPRING_OMEGA * dt);
-      let settled = true;
-
-      for (let i = 0; i < to.length; i += 1) {
-        const g = to[i];
-        const span = spans[i] || 1;
-        const d = pos.current[i] - g;
-        const v0 = vel.current[i];
-        const c = v0 + SPRING_OMEGA * d;
-        const nx = g + (d + c * dt) * exp;
-        const nv = (v0 - c * SPRING_OMEGA * dt) * exp;
-        pos.current[i] = nx;
-        vel.current[i] = nv;
-        if (Math.abs(nx - g) > span * 0.0008 || Math.abs(nv) > span * 0.01) {
-          settled = false;
-        }
-      }
-
-      if (settled) {
-        pos.current = [...to];
-        vel.current = to.map(() => 0);
-        setFrame({ values: [...to], moving: false });
+      stepGlide(pos.current, vel.current, to, dt);
+      if (glideRests(pos.current, vel.current, to, spans)) {
+        rest();
         return;
       }
-
-      setFrame({ values: [...pos.current], moving: true });
+      setValues([...pos.current]);
       raf = requestAnimationFrame(tick);
     };
-
-    setFrame({ values: [...pos.current], moving: true });
     raf = requestAnimationFrame(tick);
 
     return () => {
@@ -204,128 +157,13 @@ export function useGlide(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reduceMotion]);
 
-  return frame;
+  return values;
 }
 
 const useSvgId = (prefix: string) =>
   `${prefix}-${useId().replace(/[^\w-]/g, '')}`;
 
-/**
- * A signed dB value, "+9 dB" / "−3 dB" / "0 dB". The sign is written here,
- * not by `signDisplay`: Hermes' `Intl` ignores that option, so a boost
- * rendered as a bare "9 dB" on device.
- */
-export const formatSignedDb = (
-  value: number,
-  locale = 'en',
-  digits = 1,
-): string => {
-  const shown = Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value;
-  const magnitude = new Intl.NumberFormat(locale, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(Math.abs(shown));
-  const sign = shown > 0 ? '+' : shown < 0 ? '\u2212' : '';
-  return `${sign}${magnitude} dB`;
-};
-
-// ── Shared DSP & curve helpers ────────────────────────────────────────────
-
-const polylinePath = (points: readonly { x: number; y: number }[]): string => {
-  if (!points.length) return '';
-  let d = `M${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
-  for (let i = 1; i < points.length; i += 1) {
-    d += `L${points[i].x.toFixed(2)} ${points[i].y.toFixed(2)}`;
-  }
-  return d;
-};
-
-const smoothSvgPath = (points: readonly { x: number; y: number }[]): string => {
-  if (points.length < 2) return polylinePath(points);
-  let d = `M${points[0].x.toFixed(2)} ${points[0].y.toFixed(2)}`;
-  for (let i = 0; i < points.length - 1; i += 1) {
-    const p0 = points[Math.max(0, i - 1)];
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    const p3 = points[Math.min(points.length - 1, i + 2)];
-    const cp1x = p1.x + (p2.x - p0.x) / 6;
-    const cp1y = p1.y + (p2.y - p0.y) / 6;
-    const cp2x = p2.x - (p3.x - p1.x) / 6;
-    const cp2y = p2.y - (p3.y - p1.y) / 6;
-    d += `C${cp1x.toFixed(2)} ${cp1y.toFixed(2)},${cp2x.toFixed(2)} ${cp2y.toFixed(2)},${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
-  }
-  return d;
-};
-
-export const freqX = (hz: number, width: number): number =>
-  (Math.log(hz / F_LO) / Math.log(F_HI / F_LO)) * Math.max(1, width);
-
-const hzAtX = (x: number, width: number): number =>
-  F_LO * Math.pow(F_HI / F_LO, x / Math.max(1, width));
-
-const responseDb = (
-  coefficients: ReturnType<typeof coefficientsFor>[],
-  hz: number,
-): number => {
-  let linear = 1;
-  for (const c of coefficients) linear *= magnitudeAt(c, hz / NYQUIST);
-  return 20 * Math.log10(Math.max(linear, 1e-6));
-};
-
-export function eqExtremeDb(gains: readonly number[]): number {
-  if (gains.every(g => g === 0)) return 0;
-  const coefficients = EQ_BANDS.map((band, i) =>
-    coefficientsFor(band, gains[i] ?? 0, NYQUIST),
-  );
-  let extreme = 0;
-  const steps = 80;
-  for (let s = 0; s <= steps; s += 1) {
-    const hz = F_LO * Math.pow(F_HI / F_LO, s / steps);
-    const db = responseDb(coefficients, hz);
-    if (Math.abs(db) > Math.abs(extreme)) extreme = db;
-  }
-  return extreme;
-}
-
-const ROOM_SHELVES = NEXT_ROOM_SHELF_HZ.map(hz => ({
-  hz,
-  type: 'highshelf' as const,
-}));
-
-export function nextRoom1kDb(level: EffectLevel): number {
-  if (level === 'off') return 0;
-  const coeffs = ROOM_SHELVES.map(band =>
-    coefficientsFor(band, NEXT_ROOM_LEVELS[level].depthDb, NYQUIST),
-  );
-  return responseDb(coeffs, 1000);
-}
-
-export function echoTapDb(level: EffectLevel): number {
-  if (level === 'off') return 0;
-  return 20 * Math.log10(ECHO_LEVELS[level].feedback);
-}
-
-/** Reverb's meta: the room's decay time, e.g. "2.4 s". */
-export function reverbDecayLabel(level: EffectLevel, locale = 'en'): string {
-  if (level === 'off') return '';
-  return `${new Intl.NumberFormat(locale, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(REVERB_LEVELS[level].rt60S)} s`;
-}
-
-/** Bass Boost's meta: the shelf's gain. */
-export function bassBoostDb(level: EffectLevel): number {
-  return level === 'off' ? 0 : BASS_BOOST_LEVELS[level].boostDb;
-}
-
-function ScopeBox({
-  width,
-  children,
-}: {
-  width: number;
-  children: (width: number) => ReactNode;
-}) {
+function ScopeBox({ width, children }: { width: number; children: ReactNode }) {
   const svgWidth = width + SCOPE_BLEED_X * 2;
   return (
     <View
@@ -342,7 +180,7 @@ function ScopeBox({
           viewBox={`${-SCOPE_BLEED_X} ${-BLEED_TOP} ${svgWidth} ${SVG_HEIGHT}`}
           style={styles.svg}
         >
-          {children(width)}
+          {children}
         </Svg>
       ) : null}
     </View>
@@ -369,81 +207,52 @@ export function LiveWave({
   const { colors, scheme } = useAppTheme();
   const reduceMotion = useReducedMotion();
   const fillId = useSvgId('wave-fill');
-  const d = useLiveSpectrumPath(
-    playing,
-    width,
-    FILL_BOTTOM_Y,
-    SCOPE_HEIGHT * 0.78,
-    reduceMotion,
-  );
+  const d = useLiveWavePath(playing, width, reduceMotion);
   return (
     <ScopeBox width={width}>
-      {() => (
-        <>
-          <Defs>
-            <LinearGradient
-              id={fillId}
-              gradientUnits="userSpaceOnUse"
-              x1="0"
-              y1="0"
-              x2="0"
-              y2={SCOPE_HEIGHT}
-            >
-              {fadeStops(colors.onSurface, scheme === 'dark' ? 0.3 : 0.18)}
-            </LinearGradient>
-          </Defs>
-          {d ? <Path d={d} fill={`url(#${fillId})`} /> : null}
-          <Line
-            x1={-SCOPE_BLEED_X}
-            x2={width + SCOPE_BLEED_X}
-            y1={SCOPE_HEIGHT - 0.5}
-            y2={SCOPE_HEIGHT - 0.5}
-            stroke={
-              scheme === 'dark' ? SHEET_SEPARATOR_DARK : colors.listSeparator
-            }
-            strokeWidth={1}
-          />
-        </>
-      )}
+      <Defs>
+        <LinearGradient
+          id={fillId}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="0"
+          x2="0"
+          y2={SCOPE_HEIGHT}
+        >
+          {fadeStops(colors.onSurface, FILL.wave[scheme])}
+        </LinearGradient>
+      </Defs>
+      {d ? <Path d={d} fill={`url(#${fillId})`} /> : null}
+      <Line
+        x1={-SCOPE_BLEED_X}
+        x2={width + SCOPE_BLEED_X}
+        y1={SCOPE_HEIGHT - 0.5}
+        y2={SCOPE_HEIGHT - 0.5}
+        stroke={scheme === 'dark' ? SHEET_SEPARATOR_DARK : colors.listSeparator}
+        strokeWidth={1}
+      />
     </ScopeBox>
   );
 }
 
-function useLiveSpectrumPath(
+function useLiveWavePath(
   playing: boolean,
   width: number,
-  height: number,
-  maxRisePx: number,
   reduceMotion: boolean,
 ): string {
   const [pathD, setPathD] = useState('');
-  const binsRef = useRef<Float32Array | null>(null);
-  const gateRef = useRef(0);
+  const waveRef = useRef(restingWave());
   const playingRef = useRef(playing);
   playingRef.current = playing;
 
   useEffect(() => {
-    if (width <= 4 || reduceMotion) {
+    const wave = waveRef.current;
+    if (width <= 4 || reduceMotion || (!playing && waveRests(wave))) {
       setPathD('');
       return;
     }
 
-    const bins = 42;
-    if (!binsRef.current || binsRef.current.length !== bins) {
-      binsRef.current = new Float32Array(bins);
-    }
-    const smooth = binsRef.current;
-    const raw = new Float32Array(bins);
-
-    let initialPeak = 0;
-    for (let i = 0; i < bins; i += 1) {
-      if (smooth[i] > initialPeak) initialPeak = smooth[i];
-    }
-    if (!playing && initialPeak < 0.003 && gateRef.current < 0.003) {
-      setPathD('');
-      return;
-    }
-
+    const raw = new Float32Array(WAVE.bins);
     let raf = 0;
     let last = performance.now();
 
@@ -454,59 +263,16 @@ function useLiveSpectrumPath(
       }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-
       const isPlaying = playingRef.current;
-      gateRef.current = stepEnvelope(
-        gateRef.current,
-        isPlaying ? 1 : 0,
-        dt,
-        0.15,
-        0.18,
-      );
-      const gate = gateRef.current;
-
-      const sample = isPlaying
-        ? sampleAudio(raw, SPEC_LO, SPEC_HI)
-        : { active: false, rms: 0 };
-
-      let peak = 0;
-      const pts: { x: number; y: number }[] = [];
-      const xStart = -WAVE_OVERSCAN_X;
-      const xEnd = width + WAVE_OVERSCAN_X;
-      const span = xEnd - xStart;
-
-      for (let i = 0; i < bins; i += 1) {
-        const u = i / (bins - 1);
-        const target = sample.active ? raw[i] * gate : 0;
-        smooth[i] = stepEnvelope(
-          smooth[i],
-          target,
-          dt,
-          0.06,
-          isPlaying ? 0.2 : 0.13,
-        );
-        const val = smooth[i];
-        if (val > peak) peak = val;
-        pts.push({
-          x: xStart + u * span,
-          y: height - val * maxRisePx,
-        });
+      const heard =
+        isPlaying && sampleAudio(raw, WAVE.loHz, WAVE.hiHz).active ? raw : null;
+      const d = stepWave(wave, heard, isPlaying, dt, width);
+      setPathD(prev => (prev === d ? prev : d));
+      if (!d && !isPlaying) {
+        wave.bins.fill(0);
+        wave.gate = 0;
+        return;
       }
-
-      if (peak > 0.003) {
-        const curve = smoothSvgPath(pts);
-        const bottom = FILL_BOTTOM_Y.toFixed(1);
-        const nextD = `${curve}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-        setPathD(prev => (prev === nextD ? prev : nextD));
-      } else {
-        setPathD(prev => (prev === '' ? prev : ''));
-        if (!isPlaying) {
-          smooth.fill(0);
-          gateRef.current = 0;
-          return;
-        }
-      }
-
       raf = requestAnimationFrame(loop);
     };
 
@@ -514,7 +280,7 @@ function useLiveSpectrumPath(
       if (nextState !== 'active') {
         cancelAnimationFrame(raf);
         raf = 0;
-      } else if (!raf && (playingRef.current || gateRef.current > 0.003)) {
+      } else if (!raf && (playingRef.current || !waveRests(wave))) {
         last = performance.now();
         raf = requestAnimationFrame(loop);
       }
@@ -526,21 +292,94 @@ function useLiveSpectrumPath(
       cancelAnimationFrame(raf);
       sub.remove();
     };
-  }, [playing, width, height, maxRisePx, reduceMotion]);
+  }, [playing, width, reduceMotion]);
 
   return pathD;
 }
 
-function scopeOpacities(active: boolean, playing: boolean, live: boolean) {
-  const areaOpacity = live ? 1 : active ? 0.56 : playing ? 0.52 : 0.24;
-  const lineOpacity = live ? 1 : playing ? 0.72 : active ? 0.68 : 0.36;
-  return { areaOpacity, lineOpacity };
+/** A trace: its halo in dark, then the ink. */
+function Trace({
+  line,
+  glow,
+  opacity,
+}: {
+  line: string;
+  /** The halo's strength, 0 for none. */
+  glow: number;
+  opacity: number;
+}) {
+  const { colors, scheme } = useAppTheme();
+  return (
+    <>
+      {scheme === 'dark' && glow > 0 ? (
+        <Path
+          d={line}
+          fill="none"
+          stroke={GLOW.color}
+          strokeWidth={GLOW.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          opacity={GLOW.opacity * glow}
+        />
+      ) : null}
+      <Path
+        d={line}
+        fill="none"
+        stroke={colors.onSurface}
+        strokeWidth={TRACE_WIDTH}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={opacity}
+      />
+    </>
+  );
 }
 
-// ── 1. Equalizer: compact 38pt 5-band biquad cascade + live spectrum ──────
+/** A curve over its fill: every scope but the 8D one. */
+function CurveScope({
+  active,
+  path: { area, line },
+  playing,
+  split = false,
+  width,
+}: {
+  active: boolean;
+  path: ScopePath;
+  playing: boolean;
+  /** The Equalizer's fill: both ways out of the middle. */
+  split?: boolean;
+  width: number;
+}) {
+  const { colors, scheme } = useAppTheme();
+  const fillId = useSvgId('scope-fill');
+  const opacity = scopeOpacities(active, playing);
+  return (
+    <ScopeBox width={width}>
+      <Defs>
+        <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
+          {split
+            ? ([1, 0, 1] as const).map((share, i) => (
+                <Stop
+                  key={i}
+                  offset={`${i * 50}%`}
+                  stopColor={colors.onSurface}
+                  stopOpacity={FILL.eq[scheme] * share}
+                />
+              ))
+            : fadeStops(colors.onSurface, FILL.curve[scheme])}
+        </LinearGradient>
+      </Defs>
+      <Path d={area} fill={`url(#${fillId})`} opacity={opacity.area} />
+      <Trace
+        line={line}
+        glow={active && playing ? 1 : 0}
+        opacity={opacity.line}
+      />
+    </ScopeBox>
+  );
+}
 
-const EQ_DB_SPAN = 13;
-const EQ_SPANS = EQ_BANDS.map(() => EQ_MAX_DB * 2);
+type ScopeProps = { level: EffectLevel; playing: boolean; width: number };
 
 export function EqScope({
   gains,
@@ -551,532 +390,42 @@ export function EqScope({
   playing: boolean;
   width: number;
 }) {
-  const { colors, scheme } = useAppTheme();
-  const isDark = scheme === 'dark';
-  const reduceMotion = useReducedMotion();
-  const engaged = playing;
-  const targetGains = gains.map(g => g * (engaged ? 1 : 0.82));
-  const { values } = useGlide(targetGains, EQ_SPANS, reduceMotion);
-  const fillId = useSvgId('eq-fill');
-
-  const active = gains.some(g => g !== 0);
-  const live = active && playing;
-  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
-
-  const coefficients = EQ_BANDS.map((band, i) =>
-    coefficientsFor(band, values[i] ?? 0, NYQUIST),
-  );
-
-  const edgeStopOpacity = isDark ? 0.14 : 0.08;
-
+  const values = useGlide(eqPose(gains, playing), EQ_SPANS, useReducedMotion());
   return (
-    <ScopeBox width={width}>
-      {w => {
-        const mid = SCOPE_HEIGHT / 2;
-        const swing = mid - LINE_PAD_Y;
-        const y = (db: number) =>
-          mid -
-          (Math.max(-EQ_DB_SPAN, Math.min(EQ_DB_SPAN, db)) / EQ_DB_SPAN) *
-            swing;
-
-        const points: { x: number; y: number }[] = [];
-        const xStart = -WAVE_OVERSCAN_X;
-        const xEnd = w + WAVE_OVERSCAN_X;
-        const count = Math.max(56, Math.round((xEnd - xStart) / 2.5));
-        for (let p = 0; p <= count; p += 1) {
-          const x = xStart + (p / count) * (xEnd - xStart);
-          const hz = hzAtX(x, w);
-          points.push({ x, y: y(responseDb(coefficients, hz)) });
-        }
-        const line = polylinePath(points);
-        const area = `${line}L${xEnd.toFixed(1)} ${mid.toFixed(1)}L${xStart.toFixed(1)} ${mid.toFixed(1)}Z`;
-
-        return (
-          <>
-            <Defs>
-              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={edgeStopOpacity}
-                />
-                <Stop
-                  offset="50%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={0}
-                />
-                <Stop
-                  offset="100%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={edgeStopOpacity}
-                />
-              </LinearGradient>
-            </Defs>
-            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
-            {isDark && live ? (
-              <Path
-                d={line}
-                fill="none"
-                stroke="#B8DCFF"
-                strokeWidth={3.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.22}
-              />
-            ) : null}
-            <Path
-              d={line}
-              fill="none"
-              stroke={colors.onSurface}
-              strokeWidth={1.45}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={lineOpacity}
-            />
-          </>
-        );
-      }}
-    </ScopeBox>
+    <CurveScope
+      active={gains.some(g => g !== 0)}
+      path={eqPath(values, width)}
+      playing={playing}
+      split
+      width={width}
+    />
   );
 }
 
-// ── 2. Echo: the reflections and their decay ──────────────────────────────
+/** An effect's scope: its pose for a level, glided, drawn as its curve. */
+const effectScope = (
+  pose: (level: EffectLevel, playing: boolean) => number[],
+  spans: readonly number[],
+  path: (values: readonly number[], width: number) => ScopePath,
+) =>
+  function EffectScope({ level, playing, width }: ScopeProps) {
+    const values = useGlide(pose(level, playing), spans, useReducedMotion());
+    return (
+      <CurveScope
+        active={level !== 'off'}
+        path={path(values, width)}
+        playing={playing}
+        width={width}
+      />
+    );
+  };
 
-const ECHO_WAVES = 5.5;
-const ECHO_SPANS = [0.5, 1, 1] as const;
+export const EchoScope = effectScope(echoPose, ECHO_SPANS, echoPath);
+export const ReverbScope = effectScope(reverbPose, REVERB_SPANS, reverbPath);
+export const BassBoostScope = effectScope(bassPose, BASS_SPANS, bassPath);
+export const NextRoomScope = effectScope(roomPose, ROOM_SPANS, roomPath);
 
-function echoDecayRate(fb: number, rippleAmt: number): number {
-  const norm = Math.max(0, Math.min(1, (fb - 0.22) / 0.26));
-  const activeDecay = 3.2 - norm * 1.95;
-  return 5.4 * (1 - rippleAmt) + activeDecay * rippleAmt;
-}
-
-export function EchoScope({
-  level,
-  playing,
-  width,
-}: {
-  level: EffectLevel;
-  playing: boolean;
-  width: number;
-}) {
-  const { colors, scheme } = useAppTheme();
-  const isDark = scheme === 'dark';
-  const reduceMotion = useReducedMotion();
-  const active = level !== 'off';
-  const engaged = playing ? 1 : 0.85;
-  const targetFb = active ? ECHO_LEVELS[level].feedback : 0.22;
-  const { values } = useGlide(
-    [targetFb, active ? 1 : 0, engaged],
-    ECHO_SPANS,
-    reduceMotion,
-  );
-  const [fb, rippleAmt, posture] = values;
-  const live = active && playing;
-  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
-  const fillId = useSvgId('echo-fill');
-
-  const decay = echoDecayRate(fb, rippleAmt);
-
-  const fillOpacity = isDark ? 0.2 : 0.12;
-
-  return (
-    <ScopeBox width={width}>
-      {w => {
-        const lineFloor = TRACE_FLOOR_Y;
-        const lineSpan = lineFloor - LINE_PAD_Y;
-        const maxRise = lineSpan * (0.78 + 0.22 * rippleAmt) * posture;
-        const xStart = -WAVE_OVERSCAN_X;
-        const xEnd = w + WAVE_OVERSCAN_X;
-        const count = Math.max(64, Math.round((xEnd - xStart) / 2));
-        const pts: { x: number; y: number }[] = [];
-
-        for (let p = 0; p <= count; p += 1) {
-          const x = xStart + (p / count) * (xEnd - xStart);
-          const u = Math.max(0, (x - xStart) / Math.max(1, xEnd - xStart));
-          const env = Math.exp(-decay * u);
-          const mod =
-            1 - rippleAmt * 0.44 * (1 - Math.cos(2 * Math.PI * ECHO_WAVES * u));
-          pts.push({ x, y: lineFloor - maxRise * env * mod });
-        }
-
-        const line = polylinePath(pts);
-        const bottom = FILL_BOTTOM_Y.toFixed(1);
-        const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-
-        return (
-          <>
-            <Defs>
-              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                {fadeStops(colors.onSurface, fillOpacity)}
-              </LinearGradient>
-            </Defs>
-            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
-            {isDark && live ? (
-              <Path
-                d={line}
-                fill="none"
-                stroke="#B8DCFF"
-                strokeWidth={3.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.22}
-              />
-            ) : null}
-            <Path
-              d={line}
-              fill="none"
-              stroke={colors.onSurface}
-              strokeWidth={1.45}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={lineOpacity}
-            />
-          </>
-        );
-      }}
-    </ScopeBox>
-  );
-}
-
-// ── 3. Next Room: compact 38pt 3-shelf wall roll-off + live spectrum ──────
-
-const ROOM_TOP_LIVE = LINE_PAD_Y + 0.5;
-const ROOM_TOP_STANDBY = LINE_PAD_Y + 2;
-/**
- * BELOW THE DEEPEST WALL, so the curve never reaches it. High is three
- * -14 dB shelves (-42 dB at the top); a -38 floor clipped it flat there and
- * left a hard corner where the clip began (Juan, 2026-12-15).
- */
-const ROOM_FLOOR_DB = -48;
-const ROOM_SPANS = [14, 1] as const;
-
-export function NextRoomScope({
-  level,
-  playing,
-  width,
-}: {
-  level: EffectLevel;
-  playing: boolean;
-  width: number;
-}) {
-  const { colors, scheme } = useAppTheme();
-  const isDark = scheme === 'dark';
-  const reduceMotion = useReducedMotion();
-  const active = level !== 'off';
-  const engaged = playing ? 1 : 0;
-  const depth = active ? NEXT_ROOM_LEVELS[level].depthDb : 0;
-  const { values } = useGlide([depth, engaged], ROOM_SPANS, reduceMotion);
-  const [d, awake] = values;
-  const live = active && playing;
-  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
-  const coefficients = ROOM_SHELVES.map(band =>
-    coefficientsFor(band, d * (0.82 + 0.18 * awake), NYQUIST),
-  );
-  const fillId = useSvgId('room-fill');
-
-  const fillOpacity = isDark ? 0.2 : 0.12;
-
-  return (
-    <ScopeBox width={width}>
-      {w => {
-        const topY =
-          ROOM_TOP_STANDBY + (ROOM_TOP_LIVE - ROOM_TOP_STANDBY) * awake;
-        const lineFloor = TRACE_FLOOR_Y;
-        const y = (db: number) =>
-          topY +
-          (Math.min(0, Math.max(ROOM_FLOOR_DB, db)) / ROOM_FLOOR_DB) *
-            (lineFloor - topY);
-
-        const points: { x: number; y: number }[] = [];
-        const xStart = -WAVE_OVERSCAN_X;
-        const xEnd = w + WAVE_OVERSCAN_X;
-        const count = Math.max(56, Math.round((xEnd - xStart) / 2.5));
-        for (let p = 0; p <= count; p += 1) {
-          const x = xStart + (p / count) * (xEnd - xStart);
-          const hz = hzAtX(x, w);
-          points.push({ x, y: y(responseDb(coefficients, hz)) });
-        }
-        const line = smoothSvgPath(points);
-        const bottom = FILL_BOTTOM_Y.toFixed(1);
-        const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-
-        return (
-          <>
-            <Defs>
-              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                {fadeStops(colors.onSurface, fillOpacity)}
-              </LinearGradient>
-            </Defs>
-            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
-            {isDark && live ? (
-              <Path
-                d={line}
-                fill="none"
-                stroke="#B8DCFF"
-                strokeWidth={3.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.22}
-              />
-            ) : null}
-            <Path
-              d={line}
-              fill="none"
-              stroke={colors.onSurface}
-              strokeWidth={1.45}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={lineOpacity}
-            />
-          </>
-        );
-      }}
-    </ScopeBox>
-  );
-}
-
-// ── 4. Reverb: the room's decay — a dry spike, then the tail ─────────────
-
-const REVERB_SPANS = [4, 1, 1] as const;
-/** The scope's time axis: a little longer than the biggest room. */
-const REVERB_WINDOW_S = 3.6;
-/** The share of the scope before the sound arrives — the dry lead-in. */
-const REVERB_LEAD = 0.07;
-
-export function ReverbScope({
-  level,
-  playing,
-  width,
-}: {
-  level: EffectLevel;
-  playing: boolean;
-  width: number;
-}) {
-  const { colors, scheme } = useAppTheme();
-  const isDark = scheme === 'dark';
-  const reduceMotion = useReducedMotion();
-  const active = level !== 'off';
-  const engaged = playing ? 1 : 0.85;
-  const rt60 = active ? REVERB_LEVELS[level].rt60S : 0.4;
-  const wet = active ? REVERB_LEVELS[level].wet : 0;
-  const { values } = useGlide([rt60, wet, engaged], REVERB_SPANS, reduceMotion);
-  const [decayS, wetAmt, posture] = values;
-  const live = active && playing;
-  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
-  const fillId = useSvgId('reverb-fill');
-
-  const fillOpacity = isDark ? 0.2 : 0.12;
-
-  return (
-    <ScopeBox width={width}>
-      {w => {
-        const lineFloor = TRACE_FLOOR_Y;
-        const lineSpan = lineFloor - LINE_PAD_Y;
-        const xStart = -WAVE_OVERSCAN_X;
-        const xEnd = w + WAVE_OVERSCAN_X;
-        const count = Math.max(64, Math.round((xEnd - xStart) / 2));
-        // THE ROOM'S ENVELOPE, ON AN AMPLITUDE AXIS — a quick swell (the
-        // reflections building up), then an exponential fall that takes the
-        // level's RT60 to lose 60 dB. It was first drawn in dB, which makes a
-        // straight ramp ending in a hard corner on the floor beside a 1px dry
-        // spike pinned to the edge: the one scope that read as broken. Echo
-        // draws the same kind of curve, and this sits under it.
-        //
-        // A FLAT LEAD-IN, THEN THE SWELL: the envelope starts REVERB_LEAD of
-        // the way in, so the whole rise and its peak sit inside the card.
-        // Starting at x = 0 put both in the first ~20pt, at the card's
-        // rounded edge, and the bump read as cut off (Juan, 2026-12-15).
-        const maxRise = lineSpan * (0.5 + 0.5 * wetAmt) * posture;
-        // Wide enough that the foot reads as a curve, not a heel: at 0.12 s
-        // the bend sat inside ~10pt and still looked like a corner.
-        const swellS = 0.3;
-        const leadX = w * REVERB_LEAD;
-        const raw: number[] = [];
-        let peak = 0;
-        for (let p = 0; p <= count; p += 1) {
-          const x = xStart + (p / count) * (xEnd - xStart);
-          const t =
-            (Math.max(0, x - leadX) / Math.max(1, w - leadX)) * REVERB_WINDOW_S;
-          // The swell is SQUARED in time so it leaves the lead-in at zero
-          // slope — a plain exponential rise starts at full slope and drew a
-          // corner where the flat line meets it.
-          const env =
-            (1 - Math.exp(-((t / swellS) ** 2))) *
-            Math.exp((-6.9 * t) / Math.max(0.2, decayS));
-          raw.push(env);
-          if (env > peak) peak = env;
-        }
-        const pts = raw.map((env, p) => ({
-          x: xStart + (p / count) * (xEnd - xStart),
-          y: lineFloor - maxRise * (env / (peak || 1)),
-        }));
-
-        const line = smoothSvgPath(pts);
-        const bottom = FILL_BOTTOM_Y.toFixed(1);
-        const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-
-        return (
-          <>
-            <Defs>
-              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                {fadeStops(colors.onSurface, fillOpacity)}
-              </LinearGradient>
-            </Defs>
-            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
-            {isDark && live ? (
-              <Path
-                d={line}
-                fill="none"
-                stroke="#B8DCFF"
-                strokeWidth={3.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.22}
-              />
-            ) : null}
-            <Path
-              d={line}
-              fill="none"
-              stroke={colors.onSurface}
-              strokeWidth={1.45}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={lineOpacity}
-            />
-          </>
-        );
-      }}
-    </ScopeBox>
-  );
-}
-
-// ── 5. Bass Boost: the low shelf rising + live spectrum ──────────────────
-
-const BASS_SPANS = [12, 1] as const;
-/** The scope's dB ceiling — the top boost, with a little air above it. */
-const BASS_TOP_DB = 14;
-const BASS_SHELF = { hz: BASS_BOOST_HZ, type: 'lowshelf' as const };
-
-export function BassBoostScope({
-  level,
-  playing,
-  width,
-}: {
-  level: EffectLevel;
-  playing: boolean;
-  width: number;
-}) {
-  const { colors, scheme } = useAppTheme();
-  const isDark = scheme === 'dark';
-  const reduceMotion = useReducedMotion();
-  const active = level !== 'off';
-  const engaged = playing ? 1 : 0;
-  const { values } = useGlide(
-    [bassBoostDb(level), engaged],
-    BASS_SPANS,
-    reduceMotion,
-  );
-  const [boost, awake] = values;
-  const live = active && playing;
-  const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
-  const coefficients = [
-    coefficientsFor(BASS_SHELF, boost * (0.82 + 0.18 * awake), NYQUIST),
-  ];
-  const fillId = useSvgId('bass-fill');
-
-  const fillOpacity = isDark ? 0.2 : 0.12;
-
-  return (
-    <ScopeBox width={width}>
-      {w => {
-        const lineFloor = TRACE_FLOOR_Y;
-        const y = (db: number) =>
-          lineFloor -
-          (Math.max(0, Math.min(BASS_TOP_DB, db)) / BASS_TOP_DB) *
-            (lineFloor - LINE_PAD_Y);
-
-        const points: { x: number; y: number }[] = [];
-        const xStart = -WAVE_OVERSCAN_X;
-        const xEnd = w + WAVE_OVERSCAN_X;
-        const count = Math.max(56, Math.round((xEnd - xStart) / 2.5));
-        for (let p = 0; p <= count; p += 1) {
-          const x = xStart + (p / count) * (xEnd - xStart);
-          const hz = hzAtX(x, w);
-          points.push({ x, y: y(responseDb(coefficients, hz)) });
-        }
-        const line = polylinePath(points);
-        const bottom = FILL_BOTTOM_Y.toFixed(1);
-        const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-
-        return (
-          <>
-            <Defs>
-              <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                {fadeStops(colors.onSurface, fillOpacity)}
-              </LinearGradient>
-            </Defs>
-            <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
-            {isDark && live ? (
-              <Path
-                d={line}
-                fill="none"
-                stroke="#B8DCFF"
-                strokeWidth={3.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.22}
-              />
-            ) : null}
-            <Path
-              d={line}
-              fill="none"
-              stroke={colors.onSurface}
-              strokeWidth={1.45}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={lineOpacity}
-            />
-          </>
-        );
-      }}
-    </ScopeBox>
-  );
-}
-
-const styles = StyleSheet.create({
-  box: {
-    height: SCOPE_HEIGHT,
-  },
-  svg: {
-    marginTop: -BLEED_TOP,
-  },
-});
-
-// ── 6. 8D Audio: the sound's place between the ears over the last laps ────
-
-/** Seconds of history across the scope — High shows ~2.4 laps, Low one. */
-const ORBIT_WINDOW_S = 12;
-const ORBIT_SPANS = [1, 1, 0.2, 1] as const;
-/** How fast the drawn phase is pulled onto the engine's, per second. */
-const ORBIT_LOCK_RATE = 2.5;
-
-/** One lap's rate for a level. */
-const orbitHzFor = (level: Exclude<EffectLevel, 'off'>): number =>
-  1 / EIGHT_D_LEVELS[level].periodSeconds;
-
-const wrapAngle = (a: number): number =>
-  a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
-
-/**
- * THE DRAWN PHASE IS ITS OWN CLOCK, LOCKED TO THE ENGINE'S (Juan,
- * 2026-12-15: off → Low "flickers and re-renders"). It used to BE the
- * engine's phase, and that jumps: the engine rebuilds the oscillator at 0
- * every time 8D turns on, and Off froze it mid-lap. Now the trace advances
- * at the glided rate every frame, and is pulled toward the engine's phase
- * by the wrapped difference — continuous through every level change, and
- * still on what is heard within a second. Held where it stopped otherwise.
- */
+/** Where the lap is drawn: see `stepOrbit`. */
 function useOrbitPhase(
   run: boolean,
   hzRef: { current: number },
@@ -1095,14 +444,13 @@ function useOrbitPhase(
       }
       const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
       last = now;
-      let next = phaseRef.current + 2 * Math.PI * hzRef.current * dt;
-      const state = audioEngine.orbitState();
-      if (state) {
-        next +=
-          wrapAngle(state.phase - next) * Math.min(1, ORBIT_LOCK_RATE * dt);
-      }
-      phaseRef.current = next;
-      setPhase(next);
+      phaseRef.current = stepOrbit(
+        phaseRef.current,
+        hzRef.current,
+        dt,
+        audioEngine.orbitState(),
+      );
+      setPhase(phaseRef.current);
       raf = requestAnimationFrame(loop);
     };
     const sub = AppState.addEventListener('change', state => {
@@ -1123,97 +471,48 @@ function useOrbitPhase(
   return phase;
 }
 
-export function EightDScope({
-  level,
-  playing,
-  width,
-}: {
-  level: EffectLevel;
-  playing: boolean;
-  width: number;
-}) {
-  const { colors, scheme } = useAppTheme();
-  const isDark = scheme === 'dark';
+export function EightDScope({ level, playing, width }: ScopeProps) {
+  const { colors } = useAppTheme();
   const reduceMotion = useReducedMotion();
-  const active = level !== 'off';
-  // Off keeps the last level's lap, so turning it off only flattens the
-  // trace — nothing about its rhythm changes on the way down.
-  const lastLevel = useRef<Exclude<EffectLevel, 'off'>>('medium');
-  if (level !== 'off') lastLevel.current = level;
-  const targetDepth = active ? EIGHT_D_LEVELS[level].depth : 0;
-  const { values } = useGlide(
-    [
-      targetDepth,
-      playing ? 1 : 0.85,
-      orbitHzFor(lastLevel.current),
-      // The ink, glided too, so Off fades rather than stepping.
-      active ? (playing ? 1 : 0.68) : playing ? 0.72 : 0.36,
-    ],
+  const lastOn = useRef<Exclude<EffectLevel, 'off'>>('medium');
+  if (level !== 'off') lastOn.current = level;
+  const values = useGlide(
+    orbitPose(level, playing, lastOn.current),
     ORBIT_SPANS,
     reduceMotion,
   );
-  const [depth, posture, hz, lineOpacity] = values;
+  const [depth, , hz, opacity] = values;
   const hzRef = useRef(hz);
   hzRef.current = hz;
   const phase = useOrbitPhase(
-    playing && (active || depth > 0.001),
+    playing && (level !== 'off' || depth > 0.001),
     hzRef,
     reduceMotion,
   );
-
+  const { headY, line } = orbitPath(values, phase, width);
   return (
     <ScopeBox width={width}>
-      {w => {
-        const mid = SCOPE_HEIGHT / 2;
-        const swing = (mid - LINE_PAD_Y) * depth * posture;
-        // x is time: the right edge is now, the left edge ORBIT_WINDOW_S ago.
-        // Up is left, down is right — the pan, drawn as a trace.
-        const yAt = (x: number) => {
-          const ago = ORBIT_WINDOW_S * (1 - x / Math.max(1, w));
-          return mid - swing * Math.sin(phase - 2 * Math.PI * hz * ago);
-        };
-        const xStart = -WAVE_OVERSCAN_X;
-        const xEnd = w;
-        const count = Math.max(64, Math.round((xEnd - xStart) / 2));
-        const pts: { x: number; y: number }[] = [];
-        for (let p = 0; p <= count; p += 1) {
-          const x = xStart + (p / count) * (xEnd - xStart);
-          pts.push({ x, y: yAt(x) });
-        }
-        const line = polylinePath(pts);
-        const headY = yAt(w);
-        return (
-          <>
-            {isDark && depth > 0.001 ? (
-              <Path
-                d={line}
-                fill="none"
-                stroke="#B8DCFF"
-                strokeWidth={3.6}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={0.22 * Math.min(1, depth / 0.6)}
-              />
-            ) : null}
-            <Path
-              d={line}
-              fill="none"
-              stroke={colors.onSurface}
-              strokeWidth={1.45}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              opacity={lineOpacity}
-            />
-            <Circle
-              cx={w}
-              cy={headY}
-              r={NODE_R + 0.75}
-              fill={colors.onSurface}
-              opacity={lineOpacity}
-            />
-          </>
-        );
-      }}
+      <Trace
+        line={line}
+        glow={depth > 0.001 ? Math.min(1, depth / 0.6) : 0}
+        opacity={opacity}
+      />
+      <Circle
+        cx={width}
+        cy={headY}
+        r={ORBIT_DOT_R}
+        fill={colors.onSurface}
+        opacity={opacity}
+      />
     </ScopeBox>
   );
 }
+
+const styles = StyleSheet.create({
+  box: {
+    height: SCOPE_HEIGHT,
+  },
+  svg: {
+    marginTop: -BLEED_TOP,
+  },
+});
