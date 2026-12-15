@@ -168,6 +168,16 @@ export function eqExtremeDb(gains: readonly number[]): number {
   return extreme;
 }
 
+/**
+ * The Equalizer in the steps the effects have, by its furthest band or curve.
+ * The presets reach 3 to 5 dB and the sliders 12, so High is only by hand.
+ */
+export function eqLevel(gains: readonly number[]): EffectLevel {
+  if (gains.every(g => g === 0)) return 'off';
+  const db = Math.max(Math.abs(eqExtremeDb(gains)), ...gains.map(Math.abs));
+  return db < 4 ? 'low' : db < 8 ? 'medium' : 'high';
+}
+
 const wallCoefficients = (depthDb: number) =>
   NEXT_ROOM_SHELF_HZ.map(hz =>
     coefficientsFor({ hz, type: 'highshelf' }, depthDb, NYQUIST),

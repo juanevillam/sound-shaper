@@ -21,7 +21,8 @@ import Animated, {
 
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { useAppTheme } from '@/core';
+import { useAppTheme, withAlpha } from '@/core';
+import type { EffectLevel } from '@/lib/audioEngine';
 import type { ShapeEffect } from '@/lib/shapeEffects';
 
 import { LiveWave, SCOPE_BLEED_X, SCOPE_HEIGHT } from './ShapeScopesIos';
@@ -122,6 +123,8 @@ export const TILE_STRIP_HEIGHT = 44;
 /** A tab's label inset, each side, and the gap the thumb leaves the track. */
 const TAB_PADDING_X = 18;
 const TRACK_INSET = 3;
+/** What a tab's fill leaves of the thumb round it. */
+const FILL_INSET = 3;
 /** How far in from an edge the bar fades while there is more past it. */
 const EDGE_FADE = 40;
 
@@ -143,15 +146,28 @@ const EDGE_FADE = 40;
  * cut lands exactly between two tabs — and the selected tab centres itself,
  * so both neighbours show.
  *
- * NOTHING HERE MARKS WHICH EFFECTS ARE ON. A dot beside the label was tried
- * and turned down, and muted labels read as disabled tabs. The section header
- * says the selected one's value; the player's Shape summary lists the rest.
+ * A TAB THAT IS ON IS FILLED, AND HOW FULL SAYS HOW STRONG (Juan, 2026-12-15):
+ * three steps, for Low, Medium and High. It replaced a sentence under the card
+ * ("Also on: Reverb Medium"), which had to be read; a dot only said "something".
+ * THE FILL IS THE ACCENT, because here the colour is the information: in grey
+ * it looked like the raised thumb, which says something else. The thumb stands
+ * round the fill, so the selected tab shows both.
  */
 export type Tile = {
   key: InspectorKey;
   label: string;
   /** Spoken: the full name and its state ("Reverb, Medium"). */
   a11yLabel: string;
+  /** How strong it is, which is how full the tab is. */
+  level: EffectLevel;
+};
+
+/** No stronger: white text on the blue stops being easy to read in dark. */
+const FILL: Record<EffectLevel, number> = {
+  off: 0,
+  low: 0.18,
+  medium: 0.35,
+  high: 0.55,
 };
 
 /**
@@ -268,6 +284,18 @@ export function ShapeTilesIos({
                 }}
                 style={styles.tab}
               >
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.fill,
+                    {
+                      backgroundColor: withAlpha(
+                        colors.primary,
+                        FILL[tile.level],
+                      ),
+                    },
+                  ]}
+                />
                 <View>
                   <Text
                     numberOfLines={1}
@@ -350,6 +378,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: TAB_PADDING_X,
+  },
+  fill: {
+    borderRadius: TILE_STRIP_HEIGHT / 2,
+    bottom: FILL_INSET,
+    left: FILL_INSET,
+    position: 'absolute',
+    right: FILL_INSET,
+    top: FILL_INSET,
   },
   // Subheadline, semibold when selected.
   tabLabel: { fontSize: 15, lineHeight: 20 },

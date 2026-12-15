@@ -6,6 +6,7 @@ import {
   bassPose,
   echoPath,
   echoPose,
+  eqLevel,
   eqPath,
   eqPose,
   orbitPath,
@@ -62,5 +63,14 @@ describe('the scopes', () => {
       phase = next;
     }
     expect(phase).toBeCloseTo(2 + (2 * Math.PI * 179) / 480, 1);
+  });
+});
+
+describe('eqLevel', () => {
+  it('puts the curve in the steps the effects have', () => {
+    expect(eqLevel([0, 0, 0, 0, 0])).toBe('off');
+    expect(eqLevel([1, 0, 0, 0, 0])).toBe('low');
+    expect(eqLevel([0, 0, -6, 0, 0])).toBe('medium');
+    expect(eqLevel([12, 0, 0, 0, 0])).toBe('high');
   });
 });

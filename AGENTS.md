@@ -1166,10 +1166,12 @@ control, and the sheet is four cards (the EQ's is the one tall enough to scroll)
   **THE TABS ARE A SEGMENTED CONTROL THAT SCROLLS** (Juan, 2026-12-15): one
   44pt capsule track, a sliding thumb, edges that fade while there are more
   tabs past them, the selected one centred. It is bigger than the
-  Off/Low/Medium/High control because it is the level above it. NOTHING on the tabs
-  marks which effects are on: a dot was tried and turned down. The footer says
-  it in words instead ("Also on: Reverb Medium, Echo Low."), and only while
-  something besides the selected tab is on. Square
+  Off/Low/Medium/High control because it is the level above it. A TAB THAT IS ON FILLS
+  WITH THE ACCENT, in three steps for Low, Medium and High (Juan, 2026-12-15);
+  the thumb stands round the fill, so the selected tab shows both. The EQ has no
+  levels, so `eqLevel` reads its furthest band. Turned down before it: a dot,
+  which only said "something", and a sentence under the card ("Also on: Reverb
+  Medium"), which had to be read. Grey fills looked like the thumb. Square
   tiles (a name over its value) came first and he could not tell what they
   were; drawn gauges before them read as decoration. Every label is full ink —
   muting the effects that are off read as disabled tabs. RN rather than a
