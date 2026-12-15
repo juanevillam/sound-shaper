@@ -40,7 +40,11 @@ import {
  *   (`6.5 pt` clear of both top and bottom separator) so the stroke never
  *   touches or blends into the separator line, while area washes and live
  *   spectrum fills anchor flush on the bottom border.
- * - Spring glide (`useGlide`), edit wake (`useEditWake`), and live post-DSP
+ * - Spring glide (`useGlide`) — ONE motion per change. An "edit wake" used
+ *   to lift a paused scope to its playing pose for 650 ms after every change
+ *   and drop it back, so each level switch moved twice (Juan, 2026-12-15:
+ *   "goes up and then goes down"). A scope's pose follows Play alone.
+ * - Live post-DSP
  *   spectrum / echo trail (`sampleAudio` + `stepEnvelope`) that stops `rAF`
  *   completely once paused and settled.
  */
@@ -180,21 +184,6 @@ export function useGlide(
   }, [key, reduceMotion]);
 
   return frame;
-}
-
-function useEditWake(signature: string, holdMs = 650): boolean {
-  const initial = useRef(signature);
-  const [awake, setAwake] = useState(false);
-
-  useEffect(() => {
-    if (signature === initial.current) return;
-    initial.current = signature;
-    setAwake(true);
-    const id = setTimeout(() => setAwake(false), holdMs);
-    return () => clearTimeout(id);
-  }, [signature, holdMs]);
-
-  return awake;
 }
 
 const useSvgId = (prefix: string) =>
@@ -499,14 +488,13 @@ export function EqScope({
   const { colors, scheme } = useAppTheme();
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
-  const editAwake = useEditWake(gains.join(','));
-  const engaged = playing || editAwake;
+  const engaged = playing;
   const targetGains = gains.map(g => g * (engaged ? 1 : 0.82));
-  const { values, moving } = useGlide(targetGains, EQ_SPANS, reduceMotion);
+  const { values } = useGlide(targetGains, EQ_SPANS, reduceMotion);
   const fillId = useSvgId('eq-fill');
 
   const active = gains.some(g => g !== 0);
-  const live = active && (playing || moving || editAwake);
+  const live = active && playing;
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
 
   const coefficients = EQ_BANDS.map((band, i) =>
@@ -791,16 +779,15 @@ export function EchoScope({
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
   const active = level !== 'off';
-  const editAwake = useEditWake(level);
-  const engaged = playing || editAwake ? 1 : 0.85;
+  const engaged = playing ? 1 : 0.85;
   const targetFb = active ? ECHO_LEVELS[level].feedback : 0.22;
-  const { values, moving } = useGlide(
+  const { values } = useGlide(
     [targetFb, active ? 1 : 0, engaged],
     ECHO_SPANS,
     reduceMotion,
   );
   const [fb, rippleAmt, posture] = values;
-  const live = active && (playing || moving || editAwake);
+  const live = active && playing;
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
   const fillId = useSvgId('echo-fill');
 
@@ -922,16 +909,11 @@ export function NextRoomScope({
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
   const active = level !== 'off';
-  const editAwake = useEditWake(level);
-  const engaged = playing || editAwake ? 1 : 0;
+  const engaged = playing ? 1 : 0;
   const depth = active ? NEXT_ROOM_LEVELS[level].depthDb : 0;
-  const { values, moving } = useGlide(
-    [depth, engaged],
-    ROOM_SPANS,
-    reduceMotion,
-  );
+  const { values } = useGlide([depth, engaged], ROOM_SPANS, reduceMotion);
   const [d, awake] = values;
-  const live = active && (playing || moving || editAwake);
+  const live = active && playing;
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
   const coefficients = ROOM_SHELVES.map(band =>
     coefficientsFor(band, d * (0.82 + 0.18 * awake), NYQUIST),
@@ -1048,17 +1030,12 @@ export function ReverbScope({
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
   const active = level !== 'off';
-  const editAwake = useEditWake(level);
-  const engaged = playing || editAwake ? 1 : 0.85;
+  const engaged = playing ? 1 : 0.85;
   const rt60 = active ? REVERB_LEVELS[level].rt60S : 0.4;
   const wet = active ? REVERB_LEVELS[level].wet : 0;
-  const { values, moving } = useGlide(
-    [rt60, wet, engaged],
-    REVERB_SPANS,
-    reduceMotion,
-  );
+  const { values } = useGlide([rt60, wet, engaged], REVERB_SPANS, reduceMotion);
   const [decayS, wetAmt, posture] = values;
-  const live = active && (playing || moving || editAwake);
+  const live = active && playing;
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
   const fillId = useSvgId('reverb-fill');
 
@@ -1099,7 +1076,9 @@ export function ReverbScope({
         // Starting at x = 0 put both in the first ~20pt, at the card's
         // rounded edge, and the bump read as cut off (Juan, 2026-12-15).
         const maxRise = lineSpan * (0.5 + 0.5 * wetAmt) * posture;
-        const swellS = 0.12;
+        // Wide enough that the foot reads as a curve, not a heel: at 0.12 s
+        // the bend sat inside ~10pt and still looked like a corner.
+        const swellS = 0.3;
         const leadX = w * REVERB_LEAD;
         const raw: number[] = [];
         let peak = 0;
@@ -1197,15 +1176,14 @@ export function BassBoostScope({
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
   const active = level !== 'off';
-  const editAwake = useEditWake(level);
-  const engaged = playing || editAwake ? 1 : 0;
-  const { values, moving } = useGlide(
+  const engaged = playing ? 1 : 0;
+  const { values } = useGlide(
     [bassBoostDb(level), engaged],
     BASS_SPANS,
     reduceMotion,
   );
   const [boost, awake] = values;
-  const live = active && (playing || moving || editAwake);
+  const live = active && playing;
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
   const coefficients = [
     coefficientsFor(BASS_SHELF, boost * (0.82 + 0.18 * awake), NYQUIST),
@@ -1401,7 +1379,6 @@ export function EightDScope({
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
   const active = level !== 'off';
-  const editAwake = useEditWake(level);
   // Off keeps the last level's lap, so turning it off only flattens the
   // trace — nothing about its rhythm changes on the way down.
   const lastLevel = useRef<Exclude<EffectLevel, 'off'>>('medium');
@@ -1410,10 +1387,10 @@ export function EightDScope({
   const { values } = useGlide(
     [
       targetDepth,
-      playing || editAwake ? 1 : 0.85,
+      playing ? 1 : 0.85,
       orbitHzFor(lastLevel.current),
       // The ink, glided too, so Off fades rather than stepping.
-      active ? (playing || editAwake ? 1 : 0.68) : playing ? 0.72 : 0.36,
+      active ? (playing ? 1 : 0.68) : playing ? 0.72 : 0.36,
     ],
     ORBIT_SPANS,
     reduceMotion,
