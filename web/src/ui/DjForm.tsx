@@ -237,7 +237,6 @@ export function DjForm({ onClose }: { onClose: () => void }) {
   return (
     <div className="dj">
       <Readout active={active} cursor={cursor} />
-      <hr />
       <DjFamilyHeads shown={cursor ?? active} />
       <div ref={room} className={scrolls ? 'dj-scroll scrolls' : 'dj-scroll'}>
         <DjPadGrid
@@ -252,7 +251,6 @@ export function DjForm({ onClose }: { onClose: () => void }) {
           stage={stage}
         />
       </div>
-      <hr />
       <Segmented
         className="is-large"
         label={t('player.autoDj')}

@@ -84,10 +84,13 @@ export function DjFamilyHeads({ shown }: { shown: number | null }) {
 
 /** The pads themselves. Rendered for a new set or a new language only. */
 const Pads = memo(function Pads({
+  choosing,
   lit,
   next,
   tabStop,
 }: {
+  /** The playing pad steps back meanwhile: only the chosen one is lit. */
+  choosing: boolean;
   lit: number | null;
   next: number | null;
   tabStop: number;
@@ -97,7 +100,13 @@ const Pads = memo(function Pads({
     <div key={row} role="row">
       {DJ_SETS.slice(row * DJ_COLUMNS, (row + 1) * DJ_COLUMNS).map(set => {
         const state =
-          set.id === lit ? ' is-on' : set.id === next ? ' is-next' : '';
+          set.id === lit
+            ? choosing
+              ? ' is-kept'
+              : ' is-on'
+            : set.id === next
+              ? ' is-next'
+              : '';
         return (
           <div key={set.id} role="gridcell" aria-selected={set.id === lit}>
             <button
@@ -495,6 +504,7 @@ export function DjPadGrid({
       aria-label={t('player.dj.choose')}
     >
       <Pads
+        choosing={choosing}
         lit={cursor ?? active}
         next={cursor === null ? next : null}
         tabStop={focused ?? active ?? 1}

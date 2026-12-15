@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { LENS, padAt, padFill, touchOn } from '../../src/lib/autoDj/pads';
+import {
+  LENS,
+  padAt,
+  padCentre,
+  padFill,
+  swollen,
+  touched,
+  touchOn,
+} from '../../src/lib/autoDj/pads';
 import { DJ_SETS } from '../../src/lib/autoDj/setLibrary';
 
 const box = { width: 374, height: 494 };
@@ -31,6 +39,27 @@ describe('the lens', () => {
     const reached = DJ_SETS.filter((_, i) => touch(i, x, y));
     expect(reached.length).toBeLessThan(Math.PI * (LENS.reach + 1) ** 2);
     expect(touch(31, x, y, 0)).toBeNull();
+  });
+
+  it('makes one pad the chosen one, clear of every other', () => {
+    for (const { id } of DJ_SETS) {
+      const { x, y } = padCentre(id, box.width, box.height);
+      expect(padAt(x, y, box.width, box.height)).toBe(id);
+    }
+    const { x, y } = padCentre(32, box.width, box.height);
+    const near = (i: number) => touch(i, x, y)?.near ?? 0;
+    expect(swollen(near(31))).toBeCloseTo(1.5);
+    for (let i = 0; i < 70; i += 1) {
+      if (i === 31) continue;
+      expect(swollen(near(i))).toBeLessThanOrEqual(1);
+      expect(touched(near(i))).toBeLessThan(0.05);
+    }
+    // Its edge stops before the next pad's starts, the gap between them kept.
+    const cell = box.width / 7;
+    const beside = touch(32, x, y)!;
+    const edge = (swollen(1) * (cell - 4)) / 2;
+    const next = cell + beside.right - (swollen(beside.near) * (cell - 4)) / 2;
+    expect(next - edge).toBeGreaterThan(0.5);
   });
 
   it('fills denser on the way down', () => {

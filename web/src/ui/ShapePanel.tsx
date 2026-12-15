@@ -138,6 +138,10 @@ export function useShapeSummary(): string {
 type InspectorKey = 'eq' | ShapeEffect;
 const INSPECTOR_KEYS: readonly InspectorKey[] = ['eq', ...SHAPE_EFFECTS];
 
+/** How fast an edge of the tabs goes along, and after how long a rest. */
+const ALONG_PX_S = 240;
+const ALONG_AFTER_MS = 150;
+
 /**
  * A SEGMENTED CONTROL THAT SCROLLS — the app's `ShapeTilesIos`: one capsule, a
  * thumb that slides, edges that fade while there are more tabs past them, and
@@ -155,7 +159,7 @@ function Tabs({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
-  const [edges, setEdges] = useState('');
+  const [edges, setEdges] = useState({ left: false, right: false });
   const placed = useRef(false);
   const language = useLocale();
 
@@ -164,7 +168,9 @@ function Tabs({
     if (!el) return;
     const left = el.scrollLeft > 4;
     const right = el.scrollLeft < el.scrollWidth - el.clientWidth - 4;
-    setEdges(`${left ? ' fades-left' : ''}${right ? ' fades-right' : ''}`);
+    setEdges(now =>
+      now.left === left && now.right === right ? now : { left, right },
+    );
   };
 
   const place = useRef((smooth: boolean) => {
@@ -194,6 +200,67 @@ function Tabs({
     return () => observer.disconnect();
   }, [place]);
 
+  // ── A mouse's ways along ──
+
+  /** Going along for as long as the pointer rests on an edge. */
+  const going = useRef(0);
+  const stopGoing = () => cancelAnimationFrame(going.current);
+  useEffect(() => stopGoing, []);
+  const goAlong = (by: 1 | -1) => {
+    stopGoing();
+    const el = scroller.current;
+    if (!el || prefersReducedMotion()) return;
+    let at = el.scrollLeft;
+    let last = performance.now();
+    const step = (now: number) => {
+      at += by * ALONG_PX_S * Math.min(0.05, (now - last) / 1000);
+      last = now;
+      el.scrollLeft = at;
+      // At the end its arrow goes, and nothing says the pointer has left it.
+      if (at > 0 && at < el.scrollWidth - el.clientWidth)
+        going.current = requestAnimationFrame(step);
+    };
+    // Not for a pointer only passing over.
+    const from = performance.now();
+    const wait = (now: number) => {
+      last = now;
+      going.current = requestAnimationFrame(
+        now - from < ALONG_AFTER_MS ? wait : step,
+      );
+    };
+    going.current = requestAnimationFrame(wait);
+  };
+  const jumpAlong = (by: 1 | -1) => {
+    stopGoing();
+    const el = scroller.current;
+    el?.scrollBy({
+      left: by * el.clientWidth * 0.6,
+      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+    });
+  };
+
+  /** Held and dragged, as a finger would; let go without moving, a click. */
+  const dragged = useRef(false);
+  const grab = (e: React.PointerEvent) => {
+    dragged.current = false;
+    const el = scroller.current;
+    if (!el || e.pointerType !== 'mouse' || e.button) return;
+    const from = { x: e.clientX, left: el.scrollLeft };
+    const move = (now: PointerEvent) => {
+      const by = now.clientX - from.x;
+      if (Math.abs(by) > 4) dragged.current = true;
+      if (dragged.current) el.scrollLeft = from.left - by;
+    };
+    const drop = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', drop);
+      window.removeEventListener('pointercancel', drop);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', drop);
+    window.addEventListener('pointercancel', drop);
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     const now = INSPECTOR_KEYS.indexOf(selected);
     const last = INSPECTOR_KEYS.length - 1;
@@ -215,7 +282,14 @@ function Tabs({
     <div className="tabs">
       <div
         ref={scroller}
-        className={`tabs-scroller${edges}`}
+        className={[
+          'tabs-scroller',
+          edges.left && 'fades-left',
+          edges.right && 'fades-right',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onPointerDown={grab}
         role="tablist"
         aria-label={t('player.shape.title')}
         onKeyDown={onKeyDown}
@@ -232,12 +306,32 @@ function Tabs({
             aria-controls="shape-inspector"
             aria-label={spoken(key)}
             tabIndex={key === selected ? 0 : -1}
-            onClick={() => onSelect(key)}
+            onClick={() => {
+              if (!dragged.current) onSelect(key);
+            }}
           >
             {t(`player.shape.tiles.${key}`)}
           </button>
         ))}
       </div>
+      {/* For a mouse only: a finger swipes, and the keyboard has the arrows. */}
+      {([-1, 1] as const).map(
+        by =>
+          edges[by < 0 ? 'left' : 'right'] && (
+            <button
+              key={by}
+              type="button"
+              className={`tabs-more ${by < 0 ? 'is-left' : 'is-right'}`}
+              tabIndex={-1}
+              aria-hidden="true"
+              onPointerEnter={() => goAlong(by)}
+              onPointerLeave={stopGoing}
+              onClick={() => jumpAlong(by)}
+            >
+              <ChevronRightGlyph />
+            </button>
+          ),
+      )}
     </div>
   );
 }

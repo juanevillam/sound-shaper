@@ -27,10 +27,15 @@ export const HEAD_REST_ALPHA = 0.6;
 export const BRIGHTEST = { dark: 0.47, light: 0.38 };
 
 /**
- * UNDER THE FINGER the pads swell like the Mac's Dock: the one touched most,
- * its neighbours less, all of them making room. In pads' own sizes.
+ * ONE PAD IS CHOSEN, AND ONLY ONE LOOKS IT (Juan, 2026-12-15). The lens used to
+ * follow the finger, like the Mac's Dock, so its neighbours swelled and lit
+ * with it, and between two pads both looked chosen. Now it stands on the pad
+ * under the finger and glides to the next: that one grows and is all but the
+ * ink, and the ones around it draw in and step aside, dark. In pads' own sizes.
  */
-export const LENS = { grow: 0.62, push: 0.34, reach: 2.2 };
+export const LENS = { grow: 0.5, shrink: 0.13, push: 0.2, reach: 2.2 };
+/** From one pad to the next. */
+export const LENS_GLIDE_MS = 110;
 export const LENS_SPRING = { damping: 20, mass: 0.4, stiffness: 320 };
 export const LENS_CLOSE_MS = 240;
 /** Under this the lens is closed. */
@@ -51,10 +56,17 @@ export const UNDER = 0.4;
 export type Touch = { near: number; right: number; down: number };
 export const AWAY: Touch = { near: 0, right: 0, down: 0 };
 
-/** How lit the finger makes a pad: the one it is on is all but the ink. */
+/** How lit the finger makes a pad: the one it is on, and no other. */
 export const touched = (near: number): number => {
   'worklet';
-  return near * near * near * near;
+  const fourth = near * near * near * near;
+  return fourth * fourth;
+};
+
+/** How large a pad is: the one under the finger grows, those by it draw in. */
+export const swollen = (near: number): number => {
+  'worklet';
+  return 1 + LENS.grow * touched(near) - LENS.shrink * 4 * near * (1 - near);
 };
 
 /**
@@ -98,4 +110,17 @@ export function padAt(
   return column < 0 || column >= DJ_COLUMNS || row < 0 || row >= DJ_ROWS
     ? 0
     : row * DJ_COLUMNS + column + 1;
+}
+
+/** The middle of a pad: where the lens stands while it is the one chosen. */
+export function padCentre(
+  id: number,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  'worklet';
+  return {
+    x: ((((id - 1) % DJ_COLUMNS) + 0.5) * width) / DJ_COLUMNS,
+    y: ((Math.floor((id - 1) / DJ_COLUMNS) + 0.5) * height) / DJ_ROWS,
+  };
 }

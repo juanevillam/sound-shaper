@@ -4,6 +4,7 @@ import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   makeMutable,
   runOnJS,
   useAnimatedReaction,
@@ -23,15 +24,17 @@ import {
   BRIGHTEST,
   GRID_MIN_HEIGHT,
   HEAD_REST_ALPHA,
-  LENS,
   LENS_CLOSE_MS,
+  LENS_GLIDE_MS,
   LENS_SPRING,
   NUMBER_ALPHA,
   PAD_GAP,
   padAt,
+  padCentre,
   padFill,
   REST_MS,
   SET_OFF,
+  swollen,
   touched,
   touchOn,
   UNDER,
@@ -59,7 +62,7 @@ import { usePadShow } from './usePadShow';
 // show (`usePadShow`), on the beat.
 //
 // A FINGER SLIDES OVER THEM, and lets go on the one it wants (Juan,
-// 2026-12-15): they swell under it, and the screen names the one it is over.
+// 2026-12-15): that one swells under it, and the screen names the one it is over.
 // A plain tap is the same gesture, only shorter.
 //
 // MONOCHROME, like juanevillam.com: the playing pad is the ink itself, and
@@ -93,7 +96,8 @@ const Pad = memo(function Pad({
   touch,
 }: {
   set: DjSet;
-  state: 'on' | 'next' | 'off';
+  /** `kept`: it plays, but somebody is choosing another, and one is lit. */
+  state: 'on' | 'kept' | 'next' | 'off';
   /** The show: how lit this pad is. */
   light: SharedValue<number>;
   /** The beat's jump: the playing pad's, and a still one for the rest. */
@@ -125,7 +129,7 @@ const Pad = memo(function Pad({
     };
   });
   const plateStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + kick.value + LENS.grow * touch.value.near }],
+    transform: [{ scale: kick.value + swollen(touch.value.near) }],
   }));
   const numberStyle = useAnimatedStyle(() => ({
     opacity: touched(touch.value.near) > UNDER ? 0 : 1,
@@ -144,7 +148,7 @@ const Pad = memo(function Pad({
     <Animated.View
       accessible
       accessibilityRole="button"
-      accessibilityState={{ selected: on }}
+      accessibilityState={{ selected: on || state === 'kept' }}
       accessibilityLabel={t('player.dj.pad')
         .replace('{n}', String(set.id))
         .replace('{name}', set.name)
@@ -160,7 +164,11 @@ const Pad = memo(function Pad({
             // Opaque, so a swollen pad covers its neighbours.
             backgroundColor: on ? colors.onSurface : colors.sheet,
             borderColor:
-              state === 'next' ? colors.onSurfaceMuted : 'transparent',
+              state === 'kept'
+                ? colors.onSurface
+                : state === 'next'
+                  ? colors.onSurfaceMuted
+                  : 'transparent',
           },
           plateStyle,
         ]}
@@ -345,10 +353,19 @@ export function DjPadGrid({
     };
     const move = (px: number, py: number) => {
       'worklet';
-      x.value = px;
-      y.value = py;
       const id = at(px, py);
       if (id === under.value) return;
+      // It stands on the pad, and glides from one to the next. Off the grid
+      // there is none to stand on, so it goes where the finger is.
+      const to = id
+        ? padCentre(id, width.value, height.value)
+        : { x: px, y: py };
+      const glide = {
+        duration: under.value ? LENS_GLIDE_MS : 0,
+        easing: Easing.out(Easing.quad),
+      };
+      x.value = withTiming(to.x, glide);
+      y.value = withTiming(to.y, glide);
       under.value = id;
       runOnJS(hover)(id || null);
     };
@@ -420,14 +437,16 @@ export function DjPadGrid({
           set={set}
           state={
             set.id === lit
-              ? 'on'
+              ? choosing
+                ? 'kept'
+                : 'on'
               : set.id === next && cursor === null
                 ? 'next'
                 : 'off'
           }
         />
       )),
-    [active, cursor, kick, lights, lit, next, onPick, still, touches],
+    [active, choosing, cursor, kick, lights, lit, next, onPick, still, touches],
   );
 
   return (

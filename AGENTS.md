@@ -1256,8 +1256,13 @@ opens Shape first, so there is always a sheet under his).
   scaled, and they went soft. Only the plate grows; the pad under the finger
   shows a second number drawn large.
 
-**THE GESTURE** (`DjPadGrid`). The pads swell under a finger like the Mac's Dock
-and letting go picks. THE FIRST MOVE SAYS WHOSE TOUCH IT IS: straight down is the
+**THE GESTURE** (`DjPadGrid`). ONE PAD IS CHOSEN, AND ONLY ONE LOOKS IT
+(Juan, 2026-12-15: "a clear visual indicator"). The lens stands on the pad under
+the finger and glides to the next: that pad grows and turns solid, the ones
+round it draw in, step aside and stay dark, and the PLAYING pad becomes an
+outline until the choosing ends. Letting go picks. Following the finger like the
+Mac's Dock shipped for a day: the neighbours swelled and lit with it, and
+between two pads both looked chosen. THE FIRST MOVE SAYS WHOSE TOUCH IT IS: straight down is the
 sheet's, so it closes from any pad; a finger that rests 110 ms, or sets off any
 other way, opens the lens. A pad hears only what is its own: one reaction writes
 to the dozen pads near the finger, and the readout listens to `store/djHover`,
@@ -1307,6 +1312,8 @@ these, and three things are its own:
   Playwright's WebKit 27.2. Not yet checked in Safari itself or on a phone.
 - **The mouse hovers and clicks**, and gives the grid back to the lights after
   a pick or 1.8 s still. The pads are one tab stop; the arrows move over them.
+  Shape's tabs have an arrow at an edge with more past it, for a mouse only:
+  resting on it goes along, a click goes further, and the tabs can be dragged.
 - **Songs are analysed with the iPhone's 51 ms lead-in** (`LEAD_IN`,
   `web/src/autoDj.ts`): without it, one song in four read another tempo or
   another first bar than in the app.
