@@ -13,7 +13,6 @@ import { frame, offset } from '@expo/ui/swift-ui/modifiers';
 
 import { useAppTheme, withAlpha } from '@/core';
 import { EQ_BANDS, EQ_MAX_DB, EQ_MIN_DB } from '@/lib/audioEngine';
-import type { EffectLevel } from '@/lib/shapeDsp';
 import type { ShapeEffect } from '@/lib/shapeEffects';
 import { SquashPressable } from '@/ui';
 
@@ -73,7 +72,20 @@ export function ScopeRowIos({
           offset({ x: 0, y: -7.5 }),
         ]}
       >
-        <RNHostView>{children}</RNHostView>
+        <RNHostView>
+          {/* ONE STABLE CHILD. In a sheet the host binds its touch handler to
+            its first child view once, on appear (`RNHostView.swift`), so
+            swapping that child — switching tiles — left it bound to a view
+            that was gone: the EQ drag died and the new scope stopped
+            drawing. The wrapper stays; only what is inside it changes.
+            `collapsable` keeps Fabric from flattening it away. */}
+          <View
+            collapsable={false}
+            style={{ width: hostWidth, height: SCOPE_HEIGHT }}
+          >
+            {children}
+          </View>
+        </RNHostView>
       </VStack>
     </VStack>
   );
@@ -95,71 +107,24 @@ export const INSPECTOR_KEYS: readonly InspectorKey[] = [
 export const TILE_STRIP_HEIGHT = 54;
 const TILE_GAP = 6;
 const TILE_RADIUS = 10;
-const LEVEL_BARS = 3;
-const LEVEL_RANK: Record<EffectLevel, number> = {
-  off: 0,
-  low: 1,
-  medium: 2,
-  high: 3,
-};
 
+/**
+ * A TILE SAYS ITS STATE IN WORDS — its name, and under it the value the card
+ * would show: an effect's level, the Equalizer's preset (or its peak in dB
+ * when shaped by hand). Words, not a drawn gauge: level bars and a sparkline
+ * read as decoration and the sparkline repeated the curve the card already
+ * draws (Juan, 2026-12-14). The value is muted at the tile's default and in
+ * ink otherwise, so the tiles that are doing something stand out.
+ */
 export type Tile = {
   key: InspectorKey;
   label: string;
+  value: string;
+  /** Away from its default: an effect on, a curve that is not flat. */
+  on: boolean;
   /** Spoken: the full name and its state ("Reverb, Medium"). */
   a11yLabel: string;
-} & (
-  | { kind: 'eq'; gains: readonly number[] }
-  | { kind: 'effect'; level: EffectLevel }
-);
-
-/**
- * WHAT EACH TILE SAYS WITHOUT BEING OPENED: an effect's level as three bars
- * (none lit is Off), the Equalizer's curve as a five-point sparkline. So the
- * whole shape reads at a glance, and the card below is only for changing it.
- * Ink, not accent: the bars repeat what the level picker says.
- */
-function TileState({
-  tile,
-  ink,
-  dim,
-}: {
-  tile: Tile;
-  ink: string;
-  dim: string;
-}) {
-  if (tile.kind === 'effect') {
-    const lit = LEVEL_RANK[tile.level];
-    return (
-      <View style={styles.bars}>
-        {Array.from({ length: LEVEL_BARS }, (_, i) => (
-          <View
-            key={i}
-            style={[styles.bar, { backgroundColor: i < lit ? ink : dim }]}
-          />
-        ))}
-      </View>
-    );
-  }
-  const span = EQ_MAX_DB;
-  return (
-    <View style={styles.spark}>
-      {tile.gains.map((g, i) => (
-        <View key={EQ_BANDS[i]?.hz ?? i} style={styles.sparkColumn}>
-          <View
-            style={[
-              styles.sparkDot,
-              {
-                backgroundColor: g === 0 ? dim : ink,
-                transform: [{ translateY: (-g / span) * 4 }],
-              },
-            ]}
-          />
-        </View>
-      ))}
-    </View>
-  );
-}
+};
 
 /**
  * FIVE TILES IN ONE HOST — one bridged view per native row is the ceiling
@@ -182,7 +147,6 @@ export function ShapeTilesIos({
   const isDark = scheme === 'dark';
   const tileWidth = (width - TILE_GAP * (tiles.length - 1)) / tiles.length;
   const ink = colors.onSurface;
-  const dim = withAlpha(colors.onSurface, isDark ? 0.18 : 0.14);
   return (
     <View style={[styles.strip, { width, height: TILE_STRIP_HEIGHT }]}>
       {tiles.map(tile => {
@@ -216,7 +180,15 @@ export function ShapeTilesIos({
               >
                 {tile.label}
               </Text>
-              <TileState tile={tile} ink={ink} dim={dim} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.tileValue,
+                  { color: tile.on ? ink : colors.onSurfaceMuted },
+                ]}
+              >
+                {tile.value}
+              </Text>
             </View>
           </SquashPressable>
         );
@@ -347,14 +319,11 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
+    gap: 2,
     paddingHorizontal: 4,
   },
   tileLabel: { fontSize: 13, lineHeight: 18 },
-  bars: { flexDirection: 'row', gap: 3 },
-  bar: { width: 9, height: 3, borderRadius: 1.5 },
-  spark: { flexDirection: 'row', gap: 2, height: 9, alignItems: 'center' },
-  sparkColumn: { width: 3, alignItems: 'center' },
-  sparkDot: { width: 3, height: 3, borderRadius: 1.5 },
+  // Footnote over Caption 1 — named rungs (13/18, 12/16).
+  tileValue: { fontSize: 12, lineHeight: 16 },
   a11yBand: { position: 'absolute', top: 0, width: 44, height: SCOPE_HEIGHT },
 });

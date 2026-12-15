@@ -14,7 +14,6 @@ import {
 import {
   accessibilityLabel,
   accessibilityValue,
-  disabled,
   font,
   foregroundStyle,
   frame,
@@ -86,8 +85,7 @@ import { FormValueRowIos, SheetFormBodyIos } from '@/ui';
 // scroll and does not move under the finger (Juan, 2026-12-14).
 //
 //   Style + Intensity — one pick that sets several controls, so it leads.
-//     Intensity is always there, disabled until a Style is on, so picking one
-//     adds no row.
+//     Intensity is shown only while a Style is on.
 //   Playback Speed + Preserve Pitch — one card: the switch only decides what
 //     changing the speed does.
 //   THE INSPECTOR — five tiles (Equalizer, Echo, Reverb, Bass Boost, Next
@@ -263,25 +261,29 @@ function ShaperSheetScreen() {
       : `${shaperLevelLabel(t, level)} · ${effects[effect].meta(level)}`;
   };
 
+  const eqActive = gains.some(g => g !== 0);
+  // A hand-shaped curve says its peak rather than "Custom", which does not
+  // fit a tile in Spanish ("Personalizado").
+  const eqTileValue =
+    presetLabel(t, activePreset) ?? formatSignedDb(eqExtremeDb(gains), locale);
   const tiles: Tile[] = INSPECTOR_KEYS.map(key =>
     key === 'eq'
       ? {
           key,
-          kind: 'eq',
-          gains,
           label: t('player.shape.tiles.eq'),
+          value: eqTileValue,
+          on: eqActive,
           a11yLabel: `${t('player.eq.title')}, ${presetSummary}`,
         }
       : {
           key,
-          kind: 'effect',
-          level: levels[key],
           label: t(`player.shape.tiles.${key}`),
+          value: shaperLevelLabel(t, levels[key]),
+          on: levels[key] !== 'off',
           a11yLabel: `${effects[key].label}, ${shaperLevelLabel(t, levels[key])}`,
         },
   );
 
-  const eqActive = gains.some(g => g !== 0);
   const inspectorTitle =
     selected === 'eq' ? t('player.eq.title') : effects[selected].label;
   const inspectorValue =
@@ -382,9 +384,10 @@ function ShaperSheetScreen() {
       {/* `fullHeight`: this route is `[1]` in `IOS_FORM_SHEETS`, and the body
           pulls back a different amount there — see `SheetFormBodyIos`. */}
       <SheetFormBodyIos fullHeight>
-        {/* STYLE: the one-pick recipes. Intensity stands under it always,
-          disabled while no Style is on, so choosing one moves nothing.
-          Custom is listed only while it is true, as the Presets row does. */}
+        {/* STYLE: the one-pick recipes. Intensity appears under it only while
+          a Style is on — Original and Custom have no intensity to set, and a
+          greyed-out row of levels read as clutter (Juan, 2026-12-14). Custom
+          is listed only while it is true, as the Presets row does. */}
         <Section>
           <Picker
             label={t('player.style.title')}
@@ -406,24 +409,25 @@ function ShaperSheetScreen() {
               </SwiftUIText>
             ) : null}
           </Picker>
-          <Picker
-            label={t('player.style.intensity')}
-            selection={styleIntensity}
-            onSelectionChange={key => {
-              if (isStyleIntensity(key)) byHand(setStyleIntensity)(key);
-            }}
-            modifiers={[
-              pickerStyle('segmented'),
-              disabled(!isStyleId(style)),
-              accessibilityLabel(t('player.style.intensity')),
-            ]}
-          >
-            {STYLE_INTENSITIES.map(level => (
-              <SwiftUIText key={level} modifiers={[tag(level)]}>
-                {shaperLevelLabel(t, level)}
-              </SwiftUIText>
-            ))}
-          </Picker>
+          {isStyleId(style) ? (
+            <Picker
+              label={t('player.style.intensity')}
+              selection={styleIntensity}
+              onSelectionChange={key => {
+                if (isStyleIntensity(key)) byHand(setStyleIntensity)(key);
+              }}
+              modifiers={[
+                pickerStyle('segmented'),
+                accessibilityLabel(t('player.style.intensity')),
+              ]}
+            >
+              {STYLE_INTENSITIES.map(level => (
+                <SwiftUIText key={level} modifiers={[tag(level)]}>
+                  {shaperLevelLabel(t, level)}
+                </SwiftUIText>
+              ))}
+            </Picker>
+          ) : null}
         </Section>
 
         {/* SPEED AND PITCH, ONE CARD: the switch only decides whether changing

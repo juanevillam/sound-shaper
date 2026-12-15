@@ -1145,18 +1145,26 @@ control, and the sheet is four cards that fit one iPhone screen:
 
 - **Style** — a menu Picker (the Presets row's idiom): Original plus Slowed,
   Slowed + Reverb, Ultra Slowed, Sped Up, Bass Boosted. **Intensity** (Low,
-  Medium, High, segmented) always stands under it and is disabled while no
-  Style is on, so picking one adds no row.
+  Medium, High, segmented) appears under it only while a Style is on. It
+  first stood there always, disabled under Original, and Juan rejected that:
+  a greyed-out row of levels is clutter, and the one row it adds is the cost.
 - **Playback Speed + Preserve Pitch** in one card, the value in the header.
-- **The inspector** — five tiles (EQ, Echo, Reverb, Bass, Room), each showing
-  its state without being opened (three level bars; the EQ a five-dot
-  sparkline), over ONE card at a fixed height for the selected tile: its live
+- **The inspector** — five tiles (EQ, Echo, Reverb, Bass, Room), each saying
+  its state in words under its name (the level; the EQ's preset, or its peak
+  in dB when shaped by hand), muted at the default and in ink otherwise.
+  Drawn gauges were tried first — three level bars, and a five-dot sparkline
+  for the EQ — and rejected by Juan: decoration, and the sparkline repeated
+  the curve the card draws. Under the tiles is ONE card at a fixed height for the selected tile: its live
   scope, its control, and a description held to a two-line minimum. An
   effect's control is a segmented Off/Low/Medium/High; the Equalizer's is its
   own curve, dragged point by point (relative, 3pt per dB, band chosen at
   touch-down) with the Presets menu under it. The header names the tile and
   its value. VoiceOver gets the tiles as selected/unselected buttons and the
   curve as five adjustables. `components/player/ShapeInspectorIos.tsx`.
+  **The scope's host keeps ONE stable child view and swaps what is inside
+  it**: in a sheet `RNHostView` binds its touch handler to its first child
+  once, on appear, so swapping that child on a tile switch left it bound to
+  a dead view — the scope stopped drawing and the EQ drag died.
 - **DJ Juan** — still here until it gets its own surface. While it mixes, the
   inspector shows the tile it is moving; the native auto-scroll that did that
   job (`scrollSheetSection`) is deleted with nothing left to scroll.
