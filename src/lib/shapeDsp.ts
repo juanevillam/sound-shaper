@@ -460,8 +460,19 @@ const seededNoise = (seed: number) => {
   };
 };
 
-/** One channel of the reverb's tail, energy-normalised to `wet`². */
-export const reverbTail = (
+/** How often the damping moves, in samples: under a millisecond. */
+const REVERB_DAMP_STEP = 32;
+
+/**
+ * One channel of the reverb's tail, energy-normalised to `wet`².
+ *
+ * THE INNER LOOP CALLS NO MATH FUNCTION. It runs ~125,000 times a channel on
+ * the JS thread, in the middle of the level change's own animation, and with
+ * two `pow`s and an `exp` in it the scope dropped frames (Juan, 2026-12-15:
+ * "laggy"). The envelope is a running product and the damping moves every 32
+ * samples instead.
+ */
+const synthesiseTail = (
   sampleRate: number,
   level: ActiveEffectLevel,
   channel: number,
@@ -473,6 +484,7 @@ export const reverbTail = (
   const attack = REVERB_ATTACK_SECONDS * sampleRate;
   const hpA = 1 / (1 + (2 * Math.PI * REVERB_LOW_CUT_HZ) / sampleRate);
   const dampRatio = REVERB_DAMP_END_HZ / REVERB_DAMP_START_HZ;
+  const decay = Math.pow(10, -3 / rt60S / sampleRate);
 
   let lp = 0;
   let hp = 0;
@@ -480,11 +492,13 @@ export const reverbTail = (
   let hp2 = 0;
   let prev2 = 0;
   let energy = 0;
+  let lpA = 0;
+  let fall = 1;
   for (let i = 0; i < length; i += 1) {
-    const t = i / sampleRate;
-    const progress = i / length;
-    const cutoff = REVERB_DAMP_START_HZ * Math.pow(dampRatio, progress);
-    const lpA = 1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate);
+    if (i % REVERB_DAMP_STEP === 0) {
+      const cutoff = REVERB_DAMP_START_HZ * Math.pow(dampRatio, i / length);
+      lpA = 1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate);
+    }
     lp += lpA * (noise() - lp);
     // Two one-pole high-passes: 12 dB/oct under the cut, so a held bass
     // note does not build up in the tail.
@@ -492,14 +506,50 @@ export const reverbTail = (
     prev = lp;
     hp2 = hpA * (hp2 + hp - prev2);
     prev2 = hp;
-    const envelope = Math.pow(10, (-3 * t) / rt60S) * Math.min(1, i / attack);
-    const sample = hp2 * envelope;
+    const sample = hp2 * fall * (i < attack ? i / attack : 1);
+    fall *= decay;
     tail[i] = sample;
     energy += sample * sample;
   }
   const scale = energy > 0 ? wet / Math.sqrt(energy) : 0;
   for (let i = 0; i < length; i += 1) tail[i] *= scale;
   return tail;
+};
+
+const tails = new Map<string, Float32Array>();
+
+/** The tail, made once per level and channel: the noise is seeded. */
+export const reverbTail = (
+  sampleRate: number,
+  level: ActiveEffectLevel,
+  channel: number,
+): Float32Array => {
+  const key = `${sampleRate}:${level}:${channel}`;
+  const made = tails.get(key);
+  if (made) return made;
+  const tail = synthesiseTail(sampleRate, level, channel);
+  tails.set(key, tail);
+  return tail;
+};
+
+/**
+ * Make every room ahead of time, a channel at a time with the thread let go
+ * between them, so the first Reverb somebody picks is already made. Returns
+ * its own cancel.
+ */
+export const warmReverb = (sampleRate: number): (() => void) => {
+  const jobs = (['medium', 'low', 'high'] as const).flatMap(level =>
+    [0, 1].map(channel => ({ level, channel })),
+  );
+  let timer: ReturnType<typeof setTimeout>;
+  const next = () => {
+    const job = jobs.shift();
+    if (!job) return;
+    reverbTail(sampleRate, job.level, job.channel);
+    timer = setTimeout(next, 60);
+  };
+  timer = setTimeout(next, 0);
+  return () => clearTimeout(timer);
 };
 
 /**
@@ -528,16 +578,19 @@ export const spaceImpulse = (
     const tail =
       reverb === 'off' ? null : reverbTail(sampleRate, reverb, channel);
     const baseLength = tail ? predelay + tail.length : 1;
-    const base = new Float32Array(baseLength);
-    base[0] = 1;
-    if (tail)
-      for (let i = 0; i < tail.length; i += 1) base[predelay + i] += tail[i];
-
-    const length = taps[taps.length - 1].offset + baseLength;
-    const out = new Float32Array(length);
-    for (const tap of taps) {
-      for (let i = 0; i < baseLength; i += 1)
-        out[tap.offset + i] += base[i] * tap.gain;
+    const out = new Float32Array(taps[taps.length - 1].offset + baseLength);
+    if (!tail) {
+      for (const tap of taps) out[tap.offset] += tap.gain;
+      return out;
+    }
+    out[0] = 1;
+    out.set(tail, predelay);
+    if (taps.length > 1) {
+      // Every repeat carries the whole room. Fed back on itself that is ONE
+      // pass over the response, where a copy per repeat was one pass each.
+      const { offset, gain } = taps[1];
+      for (let i = offset; i < out.length; i += 1)
+        out[i] += out[i - offset] * gain;
     }
     return out;
   });

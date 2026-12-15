@@ -81,7 +81,7 @@ export const IOS_FORM_SHEETS: ReadonlyArray<{
   /**
    * FULL HEIGHT, like Settings and Account — this is a PRIMARY surface, not a
    * quick edit. It holds Style, speed and pitch, the five-tile inspector with
-   * its fixed-height card, and DJ Juan; it fits one iPhone screen only at the
+   * its fixed-height card; it fits one iPhone screen only at the
    * large detent.
    *
    * A fractional detent also costs it the OS's sheet dimming (see `edit-sound`
@@ -96,6 +96,13 @@ export const IOS_FORM_SHEETS: ReadonlyArray<{
     detents: [1],
     titled: true,
     titleKey: 'player.shape.title',
+  },
+  /** FULL HEIGHT: DJ Juan's 70 pads take every point of it they can get. */
+  {
+    name: 'dj-juan',
+    detents: [1],
+    titled: true,
+    titleKey: 'player.autoDj',
   },
   /**
    * FULL HEIGHT, because it is a LIST — and list sheets are [1]: Topper's
@@ -175,7 +182,6 @@ export const IOS_SHEET_SCREENS: ReadonlyArray<{
     titleKey: 'settings.account.sheetTitle',
   },
   { name: 'trophies', detents: [1], titleKey: 'trophies.title' },
-  { name: 'auto-dj', detents: [1], titleKey: 'settings.autoDj.title' },
 ];
 
 /**

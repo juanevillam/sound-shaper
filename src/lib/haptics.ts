@@ -26,7 +26,31 @@ const fire = (run: () => Promise<void>) => {
   void run().catch(() => {});
 };
 
+/**
+ * The closest two ticks may come. Any nearer and the hand feels a buzz with
+ * gaps in it, not ticks: the engine drops or merges them as it likes.
+ */
+const TICK_GAP_MS = 55;
+let lastTick = 0;
+let owedTick: ReturnType<typeof setTimeout> | undefined;
+
 export const haptics = {
+  /**
+   * A tick for every step of something SLID over, as a picker wheel gives:
+   * evenly spaced however fast the finger goes. One that comes too soon waits
+   * its turn, and more than one waiting are one.
+   */
+  slide: () => {
+    if (owedTick) return;
+    const inMs = lastTick + TICK_GAP_MS - performance.now();
+    const tick = () => {
+      owedTick = undefined;
+      lastTick = performance.now();
+      fire(() => Haptics.selectionAsync());
+    };
+    if (inMs <= 0) tick();
+    else owedTick = setTimeout(tick, inMs);
+  },
   /**
    * Light tick for a discrete choice: a saved clip, a trimmed clip's handles.
    *

@@ -1,0 +1,412 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { ScrollView, StyleSheet, View } from 'react-native';
+
+import { Picker, Text as SwiftUIText } from '@expo/ui/swift-ui';
+import { controlSize, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
+import { Stack, router } from 'expo-router';
+import { useReducedMotion } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  DjFamilyHeads,
+  DjPadGrid,
+  GRID_MIN_HEIGHT,
+} from '@/components/player/DjPadGrid';
+import { SheetScreen } from '@/components/ui/SheetScreenIos';
+import { SKELETON_DELAY_MS } from '@/components/ui/Skeleton';
+import { Text } from '@/components/ui/Text';
+import { SCREEN_PADDING, useAppTheme, withAlpha } from '@/core';
+import { useI18n } from '@/i18n';
+import type { EffectLevel } from '@/lib/audioEngine';
+import {
+  ACTIVE_AUTO_DJ_MODES,
+  isActiveAutoDjMode,
+  type DjState,
+} from '@/lib/autoDj/plan';
+import { DJ_SETS, djSet, sceneRate, setNumber } from '@/lib/autoDj/setLibrary';
+import { sweepPath, sweepTimes } from '@/lib/autoDj/stage';
+import { haptics } from '@/lib/haptics';
+import { track } from '@/services/firebase/analytics';
+import { useAutoDjStore } from '@/store/autoDj';
+import { useDjHoverStore } from '@/store/djHover';
+import { usePlayerStore } from '@/store/player';
+import { styleLabel } from '@/store/shaper';
+import {
+  HeaderGlyphButtonIos,
+  HeaderGlyphGroupIos,
+  SHEET_CONTENT_TOP,
+  SwiftUIHost,
+} from '@/ui';
+
+// iOS-only route: DJ JUAN'S OWN SCREEN (Juan, 2026-12-15: "I want DJ Juan to
+// be like in other UI... very cybernetic or futuristic, just like my
+// website"). He used to be a menu on the Shape sheet, mixing by moving that
+// sheet's controls in front of you; here you see the SET he is playing and
+// what he is doing with it, and never a slider.
+//
+//   The readout — the set's number and name, the tempo as heard, and what is
+//     on right now. A countdown to the next part stood here for a day; Juan
+//     did not want it.
+//   The pads — all 70 sets (`DjPadGrid`). Tapping one plays it, on the beat.
+//   This Sound or All Sounds, under the grid and the last thing on the screen.
+//   The bar — the ✕ leading, Stop and Shuffle trailing.
+// On a phone too short for all 70 pads they scroll under the rest, and on every
+// other phone nothing scrolls at all.
+//
+// THE DECK'S CONTROLS ARE THE PLATFORM'S OWN, and so is the bar over it: the
+// futurism is in the pads and the numerals, where nothing has to be learned.
+
+/** A shuffle's light: how many pads it crosses, and for how long. */
+const SWEEP_STEPS = 14;
+const SWEEP_MS = 900;
+
+type Effects = Pick<
+  DjState,
+  'speed' | 'reverb' | 'echo' | 'bass' | 'eightD'
+> & { nextRoom?: EffectLevel };
+
+/** "Ultra Slowed + Reverb" — everything on, by name. */
+const effectsLine = (
+  t: ReturnType<typeof useI18n>['t'],
+  { speed, reverb, echo, bass, eightD, nextRoom = 'off' }: Effects,
+): string =>
+  [
+    speed === 'original' ? null : styleLabel(t, speed),
+    reverb === 'off' ? null : t('player.reverb'),
+    echo === 'off' ? null : t('player.echo'),
+    bass === 'off' ? null : t('player.bassBoost'),
+    eightD === 'off' ? null : t('player.eightD'),
+    nextRoom === 'off' ? null : t('player.nextRoom'),
+  ]
+    .filter(Boolean)
+    .join(' + ') || t('player.style.original');
+
+/** True once `waiting` has lasted long enough to be worth a word. */
+function useLongWait(waiting: boolean): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setLong(true), SKELETON_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      setLong(false);
+    };
+  }, [waiting]);
+  return long;
+}
+
+/**
+ * THE LINE AND THE TEMPO BELONG TO THE SET THAT IS NAMED, always: they used
+ * to follow the sound, which lands on the next beat, so the name changed and
+ * the rest caught up after it (Juan, 2026-12-15). Under a shuffle's light, and
+ * before the first beat is read, they are the set's own opening.
+ */
+function useReadout(shown: number | null, sweeping: boolean) {
+  const { t } = useI18n();
+  const on = useAutoDjStore(s => s.on);
+  const mode = useAutoDjStore(s => s.mode);
+  const beatS = useAutoDjStore(s => s.stage?.beatS ?? 0);
+  const mixing = useAutoDjStore(s => s.stage !== null);
+  const look = useAutoDjStore(s => s.look);
+  const ready = useAutoDjStore(s => s.ready);
+  const total = useAutoDjStore(s => s.total);
+  const slow = useLongWait(on && !mixing);
+
+  if (shown === null || (!on && !sweeping)) {
+    return { line: t('player.dj.idle'), tempo: null };
+  }
+  const live = mixing && !sweeping ? look : null;
+  const { verse } = djSet(shown);
+  const bpm = beatS > 0 ? 60 / beatS : 0;
+  const tempo = bpm
+    ? Math.round(bpm * (live?.rate ?? sceneRate(verse, bpm)))
+    : null;
+  if (slow && !sweeping) {
+    return {
+      line:
+        mode === 'all' && total > 0
+          ? t('player.dj.readingLibrary')
+              .replace('{ready}', String(ready))
+              .replace('{total}', String(total))
+          : t('player.dj.readingSound'),
+      tempo,
+    };
+  }
+  return { line: effectsLine(t, live ?? verse), tempo };
+}
+
+function Readout({
+  active,
+  cursor,
+}: {
+  /** The set that is playing. */
+  active: number | null;
+  /** Where a shuffle's light is. */
+  cursor: number | null;
+}) {
+  const hover = useDjHoverStore(s => s.id);
+  const shown = hover ?? cursor ?? active;
+  const sweeping = cursor !== null || (hover !== null && hover !== active);
+  const { t } = useI18n();
+  const { colors } = useAppTheme();
+  const { line, tempo } = useReadout(shown, sweeping);
+  const figures = {
+    color: colors.onSurface,
+    fontVariant: ['tabular-nums' as const],
+  };
+  return (
+    <View>
+      <View style={styles.line}>
+        <Text
+          doNotTranslate
+          text={shown === null ? '000' : setNumber(shown)}
+          muted={shown === null}
+          style={[
+            styles.number,
+            figures,
+            shown === null && { color: colors.onSurfaceMuted },
+          ]}
+        />
+        {/* ONE BASELINE for the name and the tempo, and the pair centred on
+            the number: with "BPM" under its figure, the figure rode high. */}
+        <View style={styles.title}>
+          <Text
+            doNotTranslate
+            numberOfLines={1}
+            variant="titleLarge"
+            style={styles.name}
+            text={shown === null ? t('player.dj.choose') : djSet(shown).name}
+          />
+          {tempo !== null ? (
+            <>
+              <Text
+                doNotTranslate
+                variant="titleLarge"
+                style={figures}
+                text={String(tempo)}
+              />
+              <Text doNotTranslate muted style={styles.unit} text="BPM" />
+            </>
+          ) : null}
+        </View>
+      </View>
+      <Text
+        doNotTranslate
+        muted
+        numberOfLines={1}
+        style={styles.doing}
+        text={line}
+      />
+    </View>
+  );
+}
+
+/**
+ * THREE PLACES, TWO LINES (Juan, 2026-12-15): what is playing, the pads, and
+ * what he mixes. As wide as the pads, the way Shape's own lines stop at its
+ * content: edge to edge was tried, and cut the sheet in three.
+ */
+function Divider() {
+  const { colors } = useAppTheme();
+  return (
+    <View
+      style={[
+        styles.divider,
+        { backgroundColor: withAlpha(colors.onSurface, 0.2) },
+      ]}
+    />
+  );
+}
+
+export default function DjJuanScreen() {
+  const { t } = useI18n();
+  const insets = useSafeAreaInsets();
+  const reduceMotion = useReducedMotion();
+
+  const on = useAutoDjStore(s => s.on);
+  const mode = useAutoDjStore(s => s.mode);
+  const setId = useAutoDjStore(s => s.setId);
+  const stage = useAutoDjStore(s => s.stage);
+  const playSet = useAutoDjStore(s => s.playSet);
+  const shuffle = useAutoDjStore(s => s.shuffle);
+  const setMode = useAutoDjStore(s => s.setMode);
+  const stop = useAutoDjStore(s => s.stop);
+
+  const playing = usePlayerStore(s => s.playing);
+
+  useEffect(() => {
+    track({ name: 'open_shape' });
+  }, []);
+
+  /** The pad a running shuffle is over, or null. */
+  const [cursor, setCursor] = useState<number | null>(null);
+  const sweep = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const endSweep = useCallback(() => {
+    sweep.current.forEach(clearTimeout);
+    sweep.current = [];
+    setCursor(null);
+  }, []);
+  useEffect(() => () => sweep.current.forEach(clearTimeout), []);
+
+  // Kept out of this component's state: see `store/djHover.ts`.
+  const onHover = useCallback((id: number | null) => {
+    if (id !== null) haptics.slide();
+    useDjHoverStore.setState({ id });
+  }, []);
+  useEffect(() => () => useDjHoverStore.setState({ id: null }), []);
+  /** A phone too short for all the pads: they scroll. */
+  const [scrolls, setScrolls] = useState(false);
+  const [picks, setPicks] = useState(0);
+  const onPick = useCallback(
+    (id: number) => {
+      endSweep();
+      haptics.dragMove();
+      setPicks(n => n + 1);
+      playSet(id);
+    },
+    [endSweep, playSet],
+  );
+
+  const onShuffle = () => {
+    endSweep();
+    // The set is chosen and on its way at once; the light only catches up.
+    const id = shuffle();
+    if (reduceMotion) {
+      haptics.selection();
+      return;
+    }
+    const path = sweepPath(id, DJ_SETS.length, SWEEP_STEPS, Math.random);
+    setCursor(path[0]);
+    sweep.current = sweepTimes(SWEEP_STEPS, SWEEP_MS).map((ms, i) =>
+      setTimeout(() => {
+        const landed = i === SWEEP_STEPS - 1;
+        setCursor(landed ? null : path[i + 1]);
+        if (landed) haptics.selection();
+      }, ms),
+    );
+  };
+
+  const active = on ? setId : null;
+  const next =
+    on && mode === 'all' && stage?.next && stage.next.setId !== setId
+      ? stage.next.setId
+      : null;
+
+  return (
+    <SheetScreen>
+      {/* SHUFFLE AND STOP ARE THE BAR'S (Juan, 2026-12-15: under the grid they
+          were too much, and cut it off from the sheet's own edge). The bar is
+          Clips': the ✕ leads and the actions trail in one pill, the main one
+          outermost. Stop keeps its place while he is off, dimmed, so the bar
+          never re-flows. */}
+      <Stack.Screen
+        options={{
+          headerLeft: () => (
+            <HeaderGlyphButtonIos
+              systemName="xmark"
+              label={t('common.close')}
+              onPress={() => router.back()}
+            />
+          ),
+          headerRight: () => (
+            <HeaderGlyphGroupIos
+              glyphs={[
+                {
+                  systemName: 'stop.fill',
+                  label: t('player.dj.stop'),
+                  onPress: () => stop({ restore: true }),
+                  disabled: !on,
+                  size: 20,
+                },
+                {
+                  systemName: 'shuffle',
+                  label: t('player.dj.shuffle'),
+                  onPress: onShuffle,
+                },
+              ]}
+            />
+          ),
+        }}
+      />
+      {/* Above the scroll, so the set that plays is named wherever it is. */}
+      <View style={styles.head}>
+        <Readout active={active} cursor={cursor} />
+        <Divider />
+        <DjFamilyHeads shown={cursor ?? active} />
+      </View>
+      {/* A VIEW OF ITS OWN, NEVER COLLAPSED. react-native-screens looks for a
+          ScrollView among a form sheet's first views and stretches the one it
+          finds over the whole sheet; here that blanked the pads. */}
+      <View collapsable={false} style={styles.scroll}>
+        <ScrollView
+          alwaysBounceVertical={false}
+          contentContainerStyle={styles.content}
+          contentInsetAdjustmentBehavior="never"
+          onLayout={({ nativeEvent: { layout } }) =>
+            setScrolls(layout.height - 14 < GRID_MIN_HEIGHT)
+          }
+          showsVerticalScrollIndicator={false}
+          // A pad swells past the edge of the grid.
+          style={[styles.scroll, !scrolls && styles.open]}
+        >
+          <DjPadGrid
+            active={active}
+            cursor={cursor}
+            next={next}
+            onHover={onHover}
+            onPick={onPick}
+            picks={picks}
+            playing={playing}
+            scrolls={scrolls}
+            stage={stage}
+          />
+        </ScrollView>
+      </View>
+      <View
+        style={[styles.deck, { paddingBottom: Math.max(insets.bottom, 16) }]}
+      >
+        <Divider />
+        <SwiftUIHost style={styles.modes}>
+          <Picker
+            selection={mode}
+            onSelectionChange={key => {
+              if (isActiveAutoDjMode(key)) setMode(key);
+            }}
+            modifiers={[pickerStyle('segmented'), controlSize('large')]}
+          >
+            {ACTIVE_AUTO_DJ_MODES.map(m => (
+              <SwiftUIText key={m} modifiers={[tag(m)]}>
+                {t(`player.dj.mode.${m}`)}
+              </SwiftUIText>
+            ))}
+          </Picker>
+        </SwiftUIHost>
+      </View>
+    </SheetScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    flexGrow: 1,
+    paddingBottom: 14,
+    paddingHorizontal: SCREEN_PADDING,
+  },
+  deck: { gap: 14, paddingHorizontal: SCREEN_PADDING },
+  divider: { height: StyleSheet.hairlineWidth },
+  doing: { marginTop: 4 },
+  head: {
+    gap: 14,
+    paddingHorizontal: SCREEN_PADDING,
+    paddingTop: SHEET_CONTENT_TOP,
+  },
+  line: { alignItems: 'center', flexDirection: 'row', gap: 12 },
+  modes: { height: 50 },
+  name: { flex: 1, fontWeight: '600' },
+  number: { fontSize: 44, fontWeight: '600', lineHeight: 48 },
+  open: { overflow: 'visible' },
+  scroll: { flex: 1 },
+  title: { alignItems: 'baseline', flex: 1, flexDirection: 'row' },
+  unit: { marginLeft: 5 },
+});

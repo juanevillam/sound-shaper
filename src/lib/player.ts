@@ -34,7 +34,8 @@ export const formatTime = (seconds: number): string => {
  *
  * These live here rather than in either surface because BOTH state them — the
  * iOS Shape sheet and the web's Shape panel — which is the drift `rateLabel`
- * moved here to avoid. Auto DJ keeps its own 0.75–1.25 (`autoDj/set.ts`).
+ * moved here to avoid. Auto DJ's sets stay inside it too
+ * (`autoDj/setLibrary.ts`).
  */
 export const RATE_MIN = 0.5;
 export const RATE_MAX = 1.5;

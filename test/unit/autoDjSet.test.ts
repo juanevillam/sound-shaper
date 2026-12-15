@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { songOf } from './autoDjSong';
-import {
-  AUTO_DJ_STYLES,
-  parseAutoDjProfile,
-  randomizeAutoDjCustom,
-  rng,
-  stateAt,
-} from '../../src/lib/autoDj/plan';
+import { rng, stateAt } from '../../src/lib/autoDj/plan';
 import {
   firstPeakBar,
   joinSegment,
@@ -15,12 +9,13 @@ import {
   planOrder,
   planSegment,
   planSoundSegment,
+  restage,
   tempoDistance,
   transitionFx,
   type PoolSound,
   type Segment,
 } from '../../src/lib/autoDj/set';
-import { EQ_MAX_DB, EQ_MIN_DB } from '../../src/lib/shapeDsp';
+import { DJ_SETS, djSet } from '../../src/lib/autoDj/setLibrary';
 
 const pool: PoolSound[] = [
   { soundId: 'a', map: songOf(128) },
@@ -40,7 +35,7 @@ const segments = (
   Array.from({ length: 60 }, (_, i) =>
     planSegment({
       next: pool[0],
-      style: AUTO_DJ_STYLES[i % 3],
+      set: DJ_SETS[(i * 8) % DJ_SETS.length],
       seed: i + 1,
       setTempo: 128,
       ...opts,
@@ -55,11 +50,11 @@ describe('tempo', () => {
   });
 
   it('matches a close tempo inside the slider, and lets a far one go', () => {
-    const close = matchRate(128, 124, 'club');
-    expect(close.matched).toBe(true);
-    expect(close.rate).toBe(1.05);
-    expect(matchRate(128, 89, 'club')).toEqual({ rate: 1, matched: false });
-    expect(matchRate(0, 120, 'slowed')).toEqual({ rate: 0.85, matched: false });
+    expect(matchRate(128, 124)).toEqual({ base: 1.05, matched: true });
+    expect(matchRate(128, 89)).toEqual({ base: 1, matched: false });
+    expect(matchRate(0, 120)).toEqual({ base: 1, matched: false });
+    // What has to meet the last song is the speed the next one comes IN at.
+    expect(matchRate(90, 120, 0.75)).toEqual({ base: 1, matched: true });
   });
 });
 
@@ -123,48 +118,18 @@ describe('planSegment', () => {
     expect(seen).toBeGreaterThan(0);
   });
 
-  it('closes the filter through a build it plays', () => {
-    for (const seg of segments()) {
-      for (const drop of [32, 64]) {
-        const dropS = song.firstBarS + drop * BAR;
-        if (dropS <= seg.startS + BAR || dropS >= seg.endS - 4 * BAR) continue;
-        const going = stateAt(seg.mix, dropS - 0.01);
-        expect(going.gains[4]).toBeLessThan(going.gains[0] - 6);
-        const open = stateAt(seg.mix, dropS);
-        expect(open.gains[4]).toBeGreaterThan(going.gains[4]);
-      }
-    }
-  });
-
-  it('plays the controls, more than a move a phrase', () => {
-    const segs = segments();
-    const perPhrase =
-      segs.reduce(
-        (n, s) => n + s.mix.moves.length / ((s.endS - s.startS) / (8 * BAR)),
-        0,
-      ) / segs.length;
-    expect(perPhrase).toBeGreaterThan(1);
-  });
-
-  it('only asks for values the controls can show', () => {
+  it('starts on its whole state and keeps every move inside itself', () => {
     for (const seg of [
       ...segments(),
       ...segments({ after: 'fall' }),
       ...segments({ part: 'opening' }),
     ]) {
+      expect(seg.mix.setId).toBe(seg.set.id);
       expect(seg.mix.moves[0].atS).toBe(seg.startS);
+      expect(seg.mix.moves[0].gains).toHaveLength(5);
       for (const move of seg.mix.moves) {
         expect(move.atS).toBeGreaterThanOrEqual(seg.startS);
         expect(move.atS).toBeLessThan(seg.endS);
-        for (const g of move.gains ?? []) {
-          expect(Number.isInteger(g)).toBe(true);
-          expect(g).toBeGreaterThanOrEqual(EQ_MIN_DB);
-          expect(g).toBeLessThanOrEqual(EQ_MAX_DB);
-        }
-        if (move.rate !== undefined) {
-          expect(move.rate).toBeGreaterThanOrEqual(0.75);
-          expect(move.rate).toBeLessThanOrEqual(1.25);
-        }
       }
     }
   });
@@ -184,7 +149,7 @@ describe('planSegment', () => {
   it('plays the last record of a run out to its end', () => {
     const seg = planSegment({
       next: pool[0],
-      style: 'club',
+      set: djSet(1),
       seed: 4,
       setTempo: 128,
       finale: true,
@@ -195,7 +160,7 @@ describe('planSegment', () => {
   it('handles a sound with no pulse', () => {
     const seg = planSegment({
       next: pool[4],
-      style: 'club',
+      set: djSet(1),
       seed: 2,
       setTempo: 128,
     });
@@ -207,7 +172,7 @@ describe('joinSegment', () => {
   it('plays on from the playhead through the next drop', () => {
     const seg = joinSegment({
       sound: pool[0],
-      style: 'club',
+      set: djSet(1),
       seed: 5,
       atS: 13.7,
       setTempo: 0,
@@ -234,7 +199,7 @@ describe('a song that stays loud from the first bar', () => {
     for (let seed = 1; seed <= 40; seed += 1) {
       const seg = planSegment({
         next: loud,
-        style: 'club',
+        set: djSet(1),
         seed,
         setTempo: 95,
       });
@@ -284,7 +249,7 @@ describe('openings and returns', () => {
     for (let seed = 1; seed <= 30; seed += 1) {
       const seg = planSegment({
         next: longPeak,
-        style: 'club',
+        set: djSet(1),
         seed,
         setTempo: 92,
       });
@@ -302,7 +267,7 @@ describe('openings and returns', () => {
           [16, 1, 1, 0.6],
         ]),
       },
-      style: 'club',
+      set: djSet(1),
       seed: 3,
       setTempo: 128,
       part: 'opening',
@@ -340,298 +305,28 @@ describe('transitionFx', () => {
   });
 });
 
-describe("Juan's hands — the live gestures from his DÁKITI session", () => {
-  const all = segments();
-  const moves = all.flatMap(s => s.mix.moves.map(m => ({ s, m })));
-
-  it('walks the speed a twentieth at a time and never past the slider', () => {
-    for (const { m } of moves) {
-      if (m.rate === undefined) continue;
-      expect(m.rate).toBeGreaterThanOrEqual(0.75);
-      expect(m.rate).toBeLessThanOrEqual(1.25);
-      expect(Math.round(m.rate * 100) % 5).toBe(0);
-    }
-  });
-
-  it('turns Preserve Pitch off somewhere across a set, and back', () => {
-    const club = all.filter(s => s.mix.style === 'club');
-    const offs = club.flatMap(s =>
-      s.mix.moves.filter(m => m.keepPitch === false),
-    );
-    expect(offs.length).toBeGreaterThan(0);
-  });
-
-  it('flicks presets in bursts', () => {
-    const bursty = all.some(s => {
-      const g = s.mix.moves.filter(m => m.gains);
-      return g.some(
-        (m, i) =>
-          i + 2 < g.length && g[i + 2].atS - m.atS <= 4 * (BAR / 4) + 1e-6,
-      );
-    });
-    expect(bursty).toBe(true);
-  });
-
-  it('only changes Echo off a downbeat once a segment is playing', () => {
-    for (const s of all) {
-      const [first, ...rest] = s.mix.moves;
-      expect(first.echo).toBeDefined();
-      for (const m of rest) {
-        if (m.echo === undefined) continue;
-        const beat = Math.round((m.atS - song.firstBarS) / (BAR / 4));
-        expect(((beat % 4) + 4) % 4).toBe(3);
-      }
-    }
-  });
-
-  it('leaves a played segment back on its own speed at its peak entries', () => {
-    for (const s of all) {
-      const state = stateAt(s.mix, s.endS - 1e-3);
-      expect(state.rate).toBeGreaterThanOrEqual(0.75);
-    }
-  });
-});
-
 describe('planSoundSegment ("This Sound" mode)', () => {
-  it('plays the sound through to its end and exercises every control group', () => {
-    const seg = planSoundSegment({
-      sound: { soundId: 'dakiti', map: song },
-      style: 'club',
-      seed: 42,
-      atS: 0,
-    });
-    expect(seg.soundId).toBe('dakiti');
-    expect(seg.startS).toBe(0);
-    expect(seg.endS).toBeGreaterThanOrEqual(song.durationS - BAR);
-    expect(seg.resumeBar).toBeUndefined();
-
-    // Every control family gets moved across a single-sound mix.
-    const changedGains = seg.mix.moves.some(
-      m => m.gains && m.gains.some(g => g !== 0),
-    );
-    const changedRate = seg.mix.moves.some(
-      m => m.rate !== undefined && Math.abs(m.rate - 1) > 1e-3,
-    );
-    const changedPitch = seg.mix.moves.some(m => m.keepPitch === false);
-    const changedEcho = seg.mix.moves.some(
-      m => m.echo !== undefined && m.echo !== 'off',
-    );
-    const changedRoom = seg.mix.moves.some(
-      m => m.nextRoom !== undefined && m.nextRoom !== 'off',
-    );
-    expect(changedGains).toBe(true);
-    expect(changedRate).toBe(true);
-    expect(changedPitch).toBe(true);
-    expect(changedEcho).toBe(true);
-    expect(changedRoom).toBe(true);
-
-    // Never leaves a 10s dead stretch with nothing moving.
-    let maxGap = 0;
-    for (let i = 1; i < seg.mix.moves.length; i += 1) {
-      maxGap = Math.max(
-        maxGap,
-        seg.mix.moves[i].atS - seg.mix.moves[i - 1].atS,
-      );
-    }
-    expect(maxGap).toBeLessThan(8);
-  });
-
-  it('holds slowed varispeed for multiple bars while sculpting presets over it', () => {
-    const seg = planSoundSegment({
-      sound: { soundId: 'dakiti', map: song },
-      style: 'club',
-      seed: 42,
-      atS: 0,
-    });
-    const moves = seg.mix.moves;
-    const tapeStart = moves.findIndex(
-      m => m.keepPitch === false && m.rate !== undefined && m.rate <= 0.95,
-    );
-    expect(tapeStart).toBeGreaterThanOrEqual(0);
-    const tapeRestore = moves.findIndex(
-      (m, i) => i > tapeStart && m.keepPitch === true,
-    );
-    expect(tapeRestore).toBeGreaterThan(tapeStart);
-    expect(
-      moves[tapeRestore].atS - moves[tapeStart].atS,
-    ).toBeGreaterThanOrEqual(3 * BAR - 1e-6);
-    const midMoves = moves.filter(m => m.atS < seg.endS - 4 * BAR);
-    expect(midMoves.some(m => m.nextRoom === 'high')).toBe(false);
-  });
-
-  it('never enables Preserve Pitch when slowed below 0.95x', () => {
-    for (const seg of [
-      ...segments(),
-      ...AUTO_DJ_STYLES.map((style, i) =>
-        planSoundSegment({
-          sound: { soundId: 'dakiti', map: song },
-          style,
-          seed: i + 10,
-          atS: 0,
-        }),
-      ),
-    ]) {
-      for (let t = seg.startS; t < seg.endS; t += 0.25) {
-        const st = stateAt(seg.mix, t);
-        if (st.rate < 0.95 - 1e-4) {
-          expect(st.keepPitch).toBe(false);
-        }
-      }
+  it('plays the sound through to its end under the set it was given', () => {
+    for (const set of DJ_SETS) {
+      const seg = planSoundSegment({ sound: pool[0], set, atS: 0 });
+      expect(seg.startS).toBe(0);
+      expect(seg.endS).toBeCloseTo(song.firstBarS + 88 * BAR);
+      expect(seg.set.id).toBe(set.id);
     }
   });
 });
 
-describe('AutoDjProfile (classic / custom)', () => {
-  it('keeps classic bit-for-bit identical to the default with zero juggles', () => {
-    const def = planSoundSegment({
-      sound: { soundId: 'dakiti', map: song },
-      style: 'club',
-      seed: 42,
-      atS: 0,
-    });
-    const classic = planSoundSegment({
-      sound: { soundId: 'dakiti', map: song },
-      style: 'club',
-      seed: 42,
-      atS: 0,
-      profile: {
-        preset: 'classic',
-        custom: {
-          pace: 'lively',
-          vibe: 'hyper',
-          eq: 'high',
-          speed: 'high',
-          keepPitch: 'off',
-          nextRoom: 'high',
-          echo: 'high',
-          skips: 'high',
-        },
-      },
-    });
-    expect(classic).toEqual(def);
-    expect(classic.mix.moves.some(m => m.juggle)).toBe(false);
-  });
-
-  it('strictly honors disabled controls in custom mode', () => {
-    const seg = planSoundSegment({
-      sound: { soundId: 'dakiti', map: song },
-      style: 'club',
-      seed: 77,
-      atS: 0,
-      profile: {
-        preset: 'custom',
-        custom: {
-          pace: 'lively',
-          vibe: 'normal',
-          eq: 'off',
-          speed: 'off',
-          keepPitch: 'on',
-          nextRoom: 'off',
-          echo: 'off',
-          skips: 'off',
-        },
-      },
-    });
-    for (const m of seg.mix.moves) {
-      if (m.gains) expect(m.gains).toEqual([0, 0, 0, 0, 0]);
-      if (m.rate !== undefined) expect(m.rate).toBe(1);
-      if (m.keepPitch !== undefined) expect(m.keepPitch).toBe(true);
-      if (m.nextRoom !== undefined) expect(m.nextRoom).toBe('off');
-      if (m.echo !== undefined) expect(m.echo).toBe('off');
-      expect(m.juggle).toBeUndefined();
-      expect(m.fx).toBeUndefined();
-    }
-  });
-
-  it('produces asymmetric -12/+12 EQ, forward-only skips (never rewinds), and zero FX in single-sound high custom mode', () => {
-    const segs = Array.from({ length: 12 }, (_, i) =>
-      planSoundSegment({
-        sound: { soundId: 'dakiti', map: song },
-        style: AUTO_DJ_STYLES[i % AUTO_DJ_STYLES.length],
-        seed: 100 + i,
-        atS: 0,
-        profile: {
-          preset: 'custom',
-          custom: {
-            pace: 'lively',
-            vibe: 'auto',
-            eq: 'high',
-            speed: 'high',
-            keepPitch: 'auto',
-            nextRoom: 'high',
-            echo: 'medium',
-            skips: 'high',
-          },
-        },
-      }),
-    );
-    const allMoves = segs.flatMap(s => s.mix.moves);
-    expect(allMoves.some(m => m.juggle && m.juggle.length > 0)).toBe(true);
-    expect(allMoves.some(m => m.fx !== undefined)).toBe(false);
-    expect(allMoves.some(m => m.juggle?.some(st => st.fx !== undefined))).toBe(
-      false,
-    );
-
-    for (const s of segs) {
-      for (const m of s.mix.moves) {
-        if (!m.juggle) continue;
-        let cursor = m.atS;
-        for (const step of m.juggle) {
-          expect(step.delayBeats).toBeGreaterThanOrEqual(0);
-          if (step.seekToS !== undefined) {
-            // Strictly forward — DJ Juan never rewinds a track.
-            expect(step.seekToS).toBeGreaterThan(cursor);
-            expect(step.seekToS).toBeLessThanOrEqual(s.endS);
-            cursor = step.seekToS;
-          }
-          if (step.rate !== undefined) {
-            expect(step.rate).toBeGreaterThanOrEqual(0.75);
-            expect(step.rate).toBeLessThanOrEqual(1.25);
-          }
-        }
-      }
-      for (let t = s.startS; t < s.endS; t += 0.5) {
-        const st = stateAt(s.mix, t);
-        if (st.rate < 0.95 - 1e-4) expect(st.keepPitch).toBe(false);
-      }
-    }
-
-    const hasExtremeAsymmetric = allMoves.some(m => {
-      const curves = [
-        ...(m.gains ? [m.gains] : []),
-        ...(m.juggle?.flatMap(st => (st.gains ? [st.gains] : [])) ?? []),
-      ];
-      return curves.some(
-        g =>
-          g.includes(-12) && g.includes(12) && (g[0] !== g[4] || g[1] !== g[3]),
-      );
-    });
-    expect(hasExtremeAsymmetric).toBe(true);
-  });
-
-  it('parses malformed profiles safely and randomizes with at least two active controls', () => {
-    expect(parseAutoDjProfile(null).preset).toBe('classic');
-    expect(
-      parseAutoDjProfile({
-        preset: 'custom',
-        custom: { eq: 'high', pace: 'bad' },
-      }),
-    ).toMatchObject({
-      preset: 'custom',
-      custom: { eq: 'high', pace: 'balanced' },
-    });
-
-    const rand = rng(999);
-    for (let i = 0; i < 30; i += 1) {
-      const cfg = randomizeAutoDjCustom(rand);
-      const active = [
-        cfg.eq,
-        cfg.speed,
-        cfg.nextRoom,
-        cfg.echo,
-        cfg.skips,
-      ].filter(v => v !== 'off').length;
-      expect(active).toBeGreaterThanOrEqual(2);
+describe('restage', () => {
+  it('changes the set and nothing about where the segment sits', () => {
+    for (const seg of segments()) {
+      const next = restage(seg, djSet(42), song);
+      expect(next.mix.setId).toBe(42);
+      expect([next.startS, next.endS, next.soundId, next.base]).toEqual([
+        seg.startS,
+        seg.endS,
+        seg.soundId,
+        seg.base,
+      ]);
     }
   });
 });

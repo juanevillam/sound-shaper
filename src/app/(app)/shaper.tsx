@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 
 import {
+  Button,
   HStack,
   Picker,
   RNHostView,
@@ -25,6 +26,7 @@ import {
   tag,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
+import { router } from 'expo-router';
 
 import {
   cellWidthOf,
@@ -51,19 +53,18 @@ import {
   ReverbScope,
 } from '@/components/player/ShapeScopesIos';
 import { SheetScreen } from '@/components/ui/SheetScreenIos';
-import { SKELETON_DELAY_MS } from '@/components/ui/Skeleton';
 import { useAppTheme } from '@/core';
-import { useDelayedShow } from '@/hooks/useDelayedShow';
 import { asLevel, useShapeHand } from '@/hooks/useShapeHand';
 import { useI18n } from '@/i18n';
 import {
+  audioEngine,
   EFFECT_LEVELS,
   EQ_BANDS,
   EQ_MAX_DB,
   EQ_MIN_DB,
   type EffectLevel,
 } from '@/lib/audioEngine';
-import { AUTO_DJ_MODES, isAutoDjMode, type DjFocus } from '@/lib/autoDj/plan';
+import { djSet } from '@/lib/autoDj/setLibrary';
 import {
   lastStopOf,
   RATE_RANGE,
@@ -81,16 +82,17 @@ import {
 } from '@/lib/styles';
 import { knownBpm } from '@/lib/styleTempo';
 import { track } from '@/services/firebase/analytics';
-import { autoDjModeLabel, useAutoDjStore } from '@/store/autoDj';
+import { useAutoDjStore } from '@/store/autoDj';
 import { usePlayerStore } from '@/store/player';
 import {
   EQ_PRESETS,
   levelLabel as shaperLevelLabel,
   presetLabel,
+  matchPreset,
   styleLabel,
   useShaperStore,
 } from '@/store/shaper';
-import { FormValueRowIos, SheetFormBodyIos } from '@/ui';
+import { FormDisclosureRowIos, SheetFormBodyIos, useSheetLanded } from '@/ui';
 
 // iOS-only route: every sound-shaping control on one sheet (Juan,
 // 2026-12-14). Only the Equalizer's rows are tall enough to scroll it.
@@ -103,8 +105,11 @@ import { FormValueRowIos, SheetFormBodyIos } from '@/ui';
 //     rows: its live scope, its control, and what it does as the footer. The
 //     Equalizer has the presets and five sliders, one per band. See
 //     `ShapeInspectorIos` for what this replaced.
-//   DJ Juan — still here until it has its own surface. While it mixes, the
-//     inspector follows whatever it is moving.
+//   DJ Juan — one row out to his own screen (`dj-juan`), and nothing else: he
+//     never moves a control in front of anybody: while he mixes, this sheet
+//     shows the person's own shape. EVERY WAY INTO SHAPE OPENS THIS SHEET,
+//     even while he mixes: opening him directly left no sheet under his to come
+//     back to (Juan, 2026-12-15).
 //
 // NOTHING HERE COMMITS, which is why the sheet has no bar action of its own and
 // inherits the family's plain close glyph from `IOS_FORM_SHEETS`. Every control
@@ -129,26 +134,6 @@ const SHEET_MOTION = Animation.smooth({ duration: 0.3 });
 const EQ_BAND_LABEL_WIDTH = 56;
 const EQ_BAND_VALUE_WIDTH = 48;
 
-/** Which tile shows what DJ Juan is moving; speed and pitch have none. */
-const DJ_FOCUS_TILE: Partial<Record<DjFocus, InspectorKey>> = {
-  presets: 'eq',
-  eq: 'eq',
-  echo: 'echo',
-  nextRoom: 'nextRoom',
-};
-
-/**
- * HOW FAR THE FIRST READ OF THE LIBRARY HAS GOT — after the standard loading
- * delay, never before. Once the library has been read, switching Auto DJ on
- * only reloads what is cached, which finishes inside that window; shown at
- * once, the row flashed in and out (Juan, on device, 2026-11-04). Mounted
- * only while reading, so the delay counts from the switch, not the sheet.
- */
-function DjProgressRow(props: Parameters<typeof FormValueRowIos>[0]) {
-  const show = useDelayedShow(SKELETON_DELAY_MS);
-  return show ? <FormValueRowIos {...props} /> : null;
-}
-
 function ShaperSheetScreen() {
   const { t, locale } = useI18n();
   const scopeWidth = useScopeWidth();
@@ -160,50 +145,62 @@ function ShaperSheetScreen() {
     track({ name: 'open_shape' });
   }, []);
 
+  // Once the sheet has stopped moving, so neither costs the other a frame.
+  const landed = useSheetLanded();
+  useEffect(() => (landed ? audioEngine.warmReverb() : undefined), [landed]);
+
   const playing = usePlayerStore(s => s.playing);
-  const rate = usePlayerStore(s => s.rate);
+  /**
+   * THE PERSON'S OWN SHAPE, EVEN WHILE DJ JUAN HOLDS THE CONTROLS. This sheet
+   * stays under his, so closing him lands back here mid-mix, and a page of
+   * sliders moving by themselves is what he was given a screen to avoid. So
+   * it shows what he will give back; touching any of it takes it back now
+   * (`useShapeHand`).
+   */
+  const own = useAutoDjStore(s => s.snapshot);
+  const djSetId = useAutoDjStore(s => (s.on ? s.setId : null));
+  const liveRate = usePlayerStore(s => s.rate);
+  const rate = own?.rate ?? liveRate;
   const setRate = usePlayerStore(s => s.setRate);
-  const keepPitch = usePlayerStore(s => s.keepPitch);
+  const liveKeepPitch = usePlayerStore(s => s.keepPitch);
+  const keepPitch = own?.keepPitch ?? liveKeepPitch;
   const setKeepPitch = usePlayerStore(s => s.setKeepPitch);
 
-  const gains = useShaperStore(s => s.gains);
+  const liveGains = useShaperStore(s => s.gains);
+  const gains = own?.gains ?? liveGains;
   const setBandGain = useShaperStore(s => s.setBandGain);
-  const activePreset = useShaperStore(s => s.activePreset);
+  const livePreset = useShaperStore(s => s.activePreset);
+  const activePreset = own ? matchPreset(own.gains) : livePreset;
   const applyPreset = useShaperStore(s => s.applyPreset);
-  const levels: Record<ShapeEffect, EffectLevel> = {
+  const live: Record<ShapeEffect, EffectLevel> = {
     echo: useShaperStore(s => s.echo),
     reverb: useShaperStore(s => s.reverb),
     bassBoost: useShaperStore(s => s.bass),
     eightD: useShaperStore(s => s.eightD),
     nextRoom: useShaperStore(s => s.nextRoom),
   };
+  const levels: Record<ShapeEffect, EffectLevel> = own
+    ? {
+        echo: own.echo,
+        reverb: own.reverb,
+        bassBoost: own.bass,
+        eightD: own.eightD,
+        nextRoom: own.nextRoom,
+      }
+    : live;
   const setEcho = useShaperStore(s => s.setEcho);
   const setReverb = useShaperStore(s => s.setReverb);
   const setBass = useShaperStore(s => s.setBass);
   const setEightD = useShaperStore(s => s.setEightD);
   const setNextRoom = useShaperStore(s => s.setNextRoom);
-  const style = useShaperStore(s => s.style);
+  const liveStyle = useShaperStore(s => s.style);
+  const style = own ? own.style : liveStyle;
   const styleIntensity = useShaperStore(s => s.styleIntensity);
   const applyStyle = useShaperStore(s => s.applyStyle);
   const setStyleIntensity = useShaperStore(s => s.setStyleIntensity);
 
-  const djOn = useAutoDjStore(s => s.on);
-  const djMode = useAutoDjStore(s => s.mode);
-  const djFocus = useAutoDjStore(s => s.focus);
-  const djReady = useAutoDjStore(s => s.ready);
-  const djTotal = useAutoDjStore(s => s.total);
-  const setDjMode = useAutoDjStore(s => s.setMode);
-
   /** The tile the card shows. The Equalizer first: it is the one most used. */
   const [selected, setSelected] = useState<InspectorKey>('eq');
-
-  // WHILE DJ JUAN MIXES, THE CARD SHOWS WHAT IT IS MOVING — the job the
-  // sheet's auto-scroll used to do, without moving anything.
-  useEffect(() => {
-    if (!djOn || !djFocus) return;
-    const tile = DJ_FOCUS_TILE[djFocus];
-    if (tile) setSelected(tile);
-  }, [djOn, djFocus]);
 
   const pickStyle = (key: unknown) => {
     if (key === ORIGINAL_TAG) {
@@ -216,10 +213,6 @@ function ShaperSheetScreen() {
     // fitted; otherwise `StyleDirector` refits it the moment it is read.
     byHand(applyStyle)(key, current ? knownBpm(current.id) : null);
   };
-
-  const djProgress = t('player.autoDjProgress')
-    .replace('{ready}', String(djReady))
-    .replace('{total}', String(djTotal));
 
   const effects: Record<
     ShapeEffect,
@@ -533,6 +526,20 @@ function ShaperSheetScreen() {
           ) : null}
         </Section>
 
+        {/* DJ JUAN, beside the Style for the same reason it leads: one pick
+          that sets everything below. Last on the sheet, he was under the
+          Equalizer's five sliders and off the screen. His sheet stacks over
+          this one, as New Clip does over Clips. */}
+        <Section>
+          <Button onPress={() => router.push('/dj-juan')}>
+            <FormDisclosureRowIos
+              label={t('player.autoDj')}
+              value={djSetId === null ? undefined : djSet(djSetId).name}
+              colors={colors}
+            />
+          </Button>
+        </Section>
+
         {/* SPEED AND PITCH, ONE CARD: the switch only decides whether changing
           the speed also changes how high the sound is. */}
         <Section
@@ -581,7 +588,7 @@ function ShaperSheetScreen() {
           footer={
             <SwiftUIText>
               {alsoOn
-                ? `${inspectorDescription}\n${t('player.shape.alsoOn').replace('{items}', alsoOn)}`
+                ? `${inspectorDescription}\n\n${t('player.shape.alsoOn').replace('{items}', alsoOn)}`
                 : inspectorDescription}
             </SwiftUIText>
           }
@@ -612,36 +619,6 @@ function ShaperSheetScreen() {
             {inspectorControl}
           </VStack>
           {selected === 'eq' ? EQ_BANDS.map((_, i) => eqSliderRow(i)) : null}
-        </Section>
-
-        {/* DJ JUAN: Off, This Sound, All Sounds. On, it moves every control
-          above it itself; off from here, the shape goes back to what it was.
-          While the library is read the first time in All Sounds mode, a row
-          says how far that has got. */}
-        <Section
-          footer={<SwiftUIText>{t('player.autoDjDescription')}</SwiftUIText>}
-        >
-          <Picker
-            label={t('player.autoDj')}
-            selection={djMode}
-            onSelectionChange={key => {
-              if (isAutoDjMode(key)) setDjMode(key);
-            }}
-            modifiers={[pickerStyle('menu')]}
-          >
-            {AUTO_DJ_MODES.map(m => (
-              <SwiftUIText key={m} modifiers={[tag(m)]}>
-                {autoDjModeLabel(t, m)}
-              </SwiftUIText>
-            ))}
-          </Picker>
-          {djMode === 'all' && djTotal > 0 && djReady < djTotal ? (
-            <DjProgressRow
-              label={t('player.autoDjPreparing')}
-              value={djProgress}
-              colors={colors}
-            />
-          ) : null}
         </Section>
       </SheetFormBodyIos>
     </SheetScreen>

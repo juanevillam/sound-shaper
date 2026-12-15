@@ -922,7 +922,7 @@ the default and 1× is still the exact midpoint of 21 stops (`RATE_RANGE` in
 `lib/player.ts`). `lib/speedReward.ts` and `usePlatinumRewardNotice` are
 deleted, and the platinum's description no longer names a reward. The App Store
 screenshots and demo video show the old slider and must be retaken before the
-release. Auto DJ keeps its own 0.75–1.25.
+release. DJ Juan's sets stay inside it.
 
 **THE OLD NOTE: 0.75×–1.25× IN TWENTIETHS, AND THE RANGE AND THE STEP ARE ONE
 DECISION** (Juan, 2026-09-16; superseded). It was 0.5×–1.5× in tenths — eleven stops, of
@@ -947,7 +947,7 @@ reward follows the account across a reinstall and leaves with it at sign-out.
 signed off on by ear; nothing has listened to it further out. A FRESH platinum
 says so once, after its banner (`usePlatinumRewardNotice`: an `app`-scoped
 snackbar on iOS, `showToast` on the web), and the platinum's description names
-the reward up front. Auto DJ keeps its own 0.75–1.25 and is untouched.
+the reward up front. DJ Juan's sets stay inside that range.
 
 **THE THREE CONSTANTS NOW LIVE IN `lib/player.ts`, BESIDE `rateLabel`**, because
 both twins stated their own copy of all three (and Android a fourth, the Compose
@@ -1199,9 +1199,10 @@ control, and the sheet is four cards (the EQ's is the one tall enough to scroll)
   **The scope's host keeps ONE stable child view and swaps what is inside
   it**: in a sheet `RNHostView` binds its touch handler to its first child
   once, on appear, so swapping that child left the new scope undrawn.
-- **DJ Juan** — still here until it gets its own surface. While it mixes, the
-  inspector shows the tab it is moving; the native auto-scroll that did that
-  job (`scrollSheetSection`) is deleted with nothing left to scroll.
+- **DJ Juan** — one row out to his own sheet, see "DJ Juan" below. The tab's
+  curves run flat 20pt above the divider (`TRACE_FLOOR_Y`) with an eased fade
+  under them: 6pt cut the fade short, and standing them on the line hid the
+  foot of every wave.
 
 Rejected on the way, so nobody rebuilds them: one long Form of every control
 (the scrolling Juan disliked), a sheet per effect (shipped for a day — too many
@@ -1225,6 +1226,62 @@ in memory by `lib/styleTempo.ts`. `StyleDirector` (mounted beside
 sound's tempo ahead, so a skip usually lands already fitted. A sound with no
 steady pulse takes the plain rate. Switching the DJ on turns the Style to
 Custom; stopping it with restore brings the Style's name back.
+
+### DJ Juan — 70 sets, a grid, and a light show (2026-12-15)
+
+Approved by Juan on his iPhone. The old DJ improvised, moved the Shape sheet's
+controls in front of people and had a settings form; all three are gone.
+
+**THE MUSIC.** `lib/autoDj/setLibrary.ts` holds 70 fixed sets: seven columns
+(Slowed, Ultra, Sped Up, Bass, Space, 8D, Echo) by ten rows, calm to wild. A set
+says what a verse, a drop, its second half and a breakdown sound like;
+`choreography.ts` lays it over the song's sections, and `director.ts` runs it
+for iOS and the web alike. Nothing is random but WHICH set. No forward skips.
+Starting, and switching This Sound / All Sounds, rewinds; picking a pad lands on
+the next beat. Rules a set must keep are in `test/unit/autoDjSetLibrary.test.ts`.
+
+**THE SCREEN** (`app/dj-juan.tsx`, stacked over Shape; every way into Shape
+opens Shape first, so there is always a sheet under his).
+
+- The bar is Clips': ✕ leading, Stop and Shuffle trailing. Then the readout, a
+  divider as wide as the grid, the pads, a divider, This Sound / All Sounds.
+- Number, name, effects and BPM change together, with the pick and not with the
+  beat (`DjReport.look`).
+- The Shape sheet shows the person's OWN shape while he mixes, and touching a
+  control there stops him and gives it back.
+- The app's own font. Numbers are never scaled: a scaled view is its picture
+  scaled, and they went soft. Only the plate grows; the pad under the finger
+  shows a second number drawn large.
+
+**THE GESTURE** (`DjPadGrid`). The pads swell under a finger like the Mac's Dock
+and letting go picks. THE FIRST MOVE SAYS WHOSE TOUCH IT IS: straight down is the
+sheet's, so it closes from any pad; a finger that rests 110 ms, or sets off any
+other way, opens the lens. A pad hears only what is its own: one reaction writes
+to the dozen pads near the finger, and the readout listens to `store/djHover`,
+so a fast slide renders no pads. Ticks are evenly spaced (`haptics.slide`).
+
+**THE SHOW** (`lib/autoDj/show.ts`, run by `usePadShow`). A rig that hits in
+place on every beat, and a sweep on the bar; both change every four bars, a
+build climbs, a drop lights the grid. Only the playing pad stays lit. The whole
+grid flashes once a bar at most, for photosensitive people.
+
+**ON THE BEAT IS MEASURED, NOT HOPED FOR.** Two halves:
+
+- `analysis.ts` settles the grid on 6 ms frames and marks each bar `sure` or
+  not. WHERE IT IS NOT SURE THE SHOW IS DARK (Juan: "it can be off, but I don't
+  want them to miss a beat"). Checked over the 33 songs in Juan's library.
+- `audioEngine.heardPosition()` is what the SPEAKER is playing. The playhead
+  runs 150 to 330 ms ahead of it: the stretcher holds 60 ms either side, each
+  soft limiter (Bass Boost, Reverb) about 64 more, and React reports it late.
+  Lights land within 4 ms on the simulator.
+
+**REVERB'S ROOMS ARE MADE AHEAD** (`warmReverb`, once the Shape sheet lands):
+building one held the JS thread 50 to 80 ms in the middle of its own animation.
+
+Turned down, so nobody rebuilds them: a pulse on every beat, a colour aurora,
+dots or drifting light behind the pads, one ring every eight bars, a glow
+resting round the playing pad, a monospaced font, "Next: Drop in 4 bars",
+Shuffle and Stop under the grid, edge-to-edge dividers, and 77 sets.
 
 **ONE CONVOLVER CARRIES ECHO AND REVERB, BECAUSE NOTHING CAN FAN OUT.**
 react-native-audio-api 0.13.2 cannot send one node to two consumers, so a

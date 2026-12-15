@@ -185,7 +185,8 @@ type ShaperState = {
 const flat = (): number[] => EQ_BANDS.map(() => 0);
 const sameGains = (a: number[], b: number[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
-const matchPreset = (gains: number[]): string | null =>
+/** The preset a curve is, or null for one drawn by hand. */
+export const matchPreset = (gains: number[]): string | null =>
   EQ_PRESETS.find(preset => sameGains(preset.gains, gains))?.i18nKey ?? null;
 
 export const useShaperStore = create<ShaperState>()((set, get) => ({

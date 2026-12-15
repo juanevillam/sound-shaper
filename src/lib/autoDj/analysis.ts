@@ -21,7 +21,7 @@
 
 export type SongMap = {
   /** Bump when the shape changes, so a cached map is never misread. */
-  version: 2;
+  version: 3;
   durationS: number;
   /** 0 when no steady pulse was found — the DJ then moves on time alone. */
   bpm: number;
@@ -49,6 +49,11 @@ export type SongMap = {
    * brightest passages sit near 1: hats, risers, the top of a build.
    */
   bright: number[];
+  /**
+   * Per bar, whether the hits really land on the grid there: 1 or 0. What is
+   * SHOWN on the beat keeps still where this is 0. Empty with no pulse.
+   */
+  sure: number[];
   /** With no pulse, the length of each `bars` block; otherwise 4 × beatS. */
   blockS: number;
 };
@@ -56,6 +61,8 @@ export type SongMap = {
 /** Analysis rate. Enough for a kick and a snare; cheap to walk in JS. */
 export const ANALYSIS_SAMPLE_RATE = 11025;
 const HOP = 256; // ~23 ms frames at 11025 Hz
+/** The finer frames the grid is settled on: ~6 ms. */
+const FINE = 64;
 const LOW_HZ = 150; // the kick's band
 const HIGH_HZ = 2500; // where a build's hats and risers live
 const BPM_MIN = 70;
@@ -84,6 +91,8 @@ function frameEnergies(samples: Float32Array, sampleRate: number) {
   const low = new Float32Array(frames);
   const high = new Float32Array(frames);
   const full = new Float32Array(frames);
+  const fineLow = new Float32Array(frames * (HOP / FINE));
+  const fineFull = new Float32Array(frames * (HOP / FINE));
   const a = 1 - Math.exp((-2 * Math.PI * LOW_HZ) / sampleRate);
   const h = 1 - Math.exp((-2 * Math.PI * HIGH_HZ) / sampleRate);
   let y = 0;
@@ -101,12 +110,15 @@ function frameEnergies(samples: Float32Array, sampleRate: number) {
       lowSum += y * y;
       highSum += top * top;
       fullSum += x * x;
+      const fine = Math.floor((base + i) / FINE);
+      fineLow[fine] += y * y;
+      fineFull[fine] += x * x;
     }
     low[f] = lowSum / HOP;
     high[f] = highSum / HOP;
     full[f] = fullSum / HOP;
   }
-  return { low, high, full, frames };
+  return { low, high, full, frames, fineLow, fineFull };
 }
 
 /**
@@ -260,6 +272,142 @@ function refinePeriod(env: Float32Array, period: number) {
   return best;
 }
 
+/** How sharply a hit starts, on the fine frames, as `onsetEnvelope` hears it. */
+function fineOnsets(low: Float32Array, full: Float32Array): Float32Array {
+  const n = low.length;
+  let top = 0;
+  for (let f = 0; f < n; f += 1) top = Math.max(top, low[f], full[f]);
+  // Over a floor, so a tail dying into silence is not a run of tiny onsets.
+  const level = (x: number) => Math.log(x + top * 1e-4 + 1e-12);
+  const raw = new Float32Array(n);
+  for (let f = 2; f < n; f += 1) {
+    raw[f] =
+      0.65 * Math.max(0, level(low[f]) - level(low[f - 2])) +
+      0.35 * Math.max(0, level(full[f]) - level(full[f - 2]));
+  }
+  return blur(raw);
+}
+
+/** The shifts a window of beats is tried at, as shares of a beat. */
+const SHIFTS = 48;
+const WINDOW_BEATS = 16;
+/** A window further than this from the grid is not on it, in seconds. */
+const ON_GRID_S = 0.04;
+/** How far the grid must stand over the other shifts to be called a beat. */
+const CLEAR = 1.9;
+/** The share of the clear windows that must agree for a song to be locked. */
+const LOCKED = 0.8;
+
+/**
+ * THE GRID, SETTLED ON THE HITS THEMSELVES. The comb above finds the tempo on
+ * 23 ms frames: right to a few hundredths of a BPM, which over a song walks
+ * 40 ms away, and now and then locked to what plays BETWEEN the beats
+ * (measured over the 33 songs in Juan's own library, 2026-12-15). So the song
+ * is taken sixteen beats at a time on 6 ms frames: where the hits fall in all
+ * of them together is the beat, a line through where they fall in each is the
+ * tempo, and the windows they do not agree in are the ones not to be shown.
+ */
+function settleGrid(
+  onsets: Float32Array,
+  fineRate: number,
+  beatS: number,
+  phaseS: number,
+  durationS: number,
+): { beatS: number; phaseS: number; sureAt: (atS: number) => boolean } {
+  const score = (startS: number, beat: number, shiftS: number) => {
+    let sum = 0;
+    for (let b = 0; b < WINDOW_BEATS; b += 1) {
+      sum += at(onsets, (startS + b * beat + shiftS) * fineRate);
+    }
+    return sum / WINDOW_BEATS;
+  };
+  const windowsOf = (beat: number, phase: number) => {
+    const out: { startS: number; scores: number[]; mean: number }[] = [];
+    const lengthS = WINDOW_BEATS * beat;
+    for (let s = phase; s + lengthS < durationS; s += lengthS / 2) {
+      const scores = Array.from({ length: SHIFTS }, (_, i) =>
+        score(s, beat, (i / SHIFTS) * beat),
+      );
+      const mean = scores.reduce((x, y) => x + y, 0) / SHIFTS;
+      if (mean > 1e-6) out.push({ startS: s, scores, mean });
+    }
+    return out;
+  };
+  const bestOf = (scores: readonly number[]) =>
+    scores.reduce((best, v, i) => (v > scores[best] ? i : best), 0);
+
+  // 1. The shift the whole song agrees on.
+  let windows = windowsOf(beatS, phaseS);
+  if (windows.length < 2) return { beatS, phaseS, sureAt: () => true };
+  const total = Array.from({ length: SHIFTS }, (_, i) =>
+    windows.reduce((sum, w) => sum + Math.min(6, w.scores[i] / w.mean), 0),
+  );
+  let phase = phaseS + (bestOf(total) / SHIFTS) * beatS;
+  let beat = beatS;
+
+  // 2. The line through each window's own answer, twice, closer each time.
+  for (const reachS of [0.08, 0.045]) {
+    let n = 0;
+    let sx = 0;
+    let sy = 0;
+    let sxx = 0;
+    let sxy = 0;
+    for (const { startS, mean } of windowsOf(beat, phase)) {
+      let shift = 0;
+      let most = -1;
+      for (let d = -reachS; d <= reachS; d += 0.004) {
+        const v = score(startS, beat, d);
+        if (v > most) {
+          most = v;
+          shift = d;
+        }
+      }
+      if (most / mean < CLEAR) continue;
+      const beats = (startS - phase) / beat + WINDOW_BEATS / 2;
+      n += 1;
+      sx += beats;
+      sy += shift;
+      sxx += beats * beats;
+      sxy += beats * shift;
+    }
+    if (n < 3) break;
+    const spread = n * sxx - sx * sx;
+    const slope = spread > 0 ? (n * sxy - sx * sy) / spread : 0;
+    phase += (sy - slope * sx) / n;
+    beat += slope;
+  }
+
+  // 3. Where the hits are on it.
+  windows = windowsOf(beat, phase);
+  const marks = windows.map(({ scores, mean, startS }) => {
+    const near = Math.max(1, Math.round((ON_GRID_S / beat) * SHIFTS));
+    let on = 0;
+    for (let i = -near; i <= near; i += 1) {
+      on = Math.max(on, scores[(i + SHIFTS) % SHIFTS]);
+    }
+    const top = scores[bestOf(scores)];
+    const clear = top / mean >= CLEAR;
+    return { startS, clear, sure: clear && on >= top * 0.92 };
+  });
+  // A quiet stretch of a song whose beat holds everywhere else is on it too.
+  // One whose hits are clear and fall somewhere else is not shown.
+  const heard = marks.filter(m => m.clear);
+  const holds =
+    heard.length >= marks.length * 0.4 &&
+    heard.filter(m => m.sure).length >= heard.length * LOCKED;
+  if (holds) for (const m of marks) m.sure ||= !m.clear;
+  const half = (WINDOW_BEATS / 2) * beat;
+  return {
+    beatS: beat,
+    phaseS: phase,
+    // Any window that holds it and is sure: they overlap by half.
+    sureAt: atS =>
+      marks.some(
+        m => m.sure && atS >= m.startS - 0.1 && atS < m.startS + half * 2 - 0.1,
+      ),
+  };
+}
+
 const percentile = (values: number[], q: number): number => {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -327,13 +475,14 @@ export function analyzeSamples(
     const starts: number[] = [];
     for (let s = 0; s < durationS; s += NO_PULSE_BLOCK_S) starts.push(s);
     return {
-      version: 2,
+      version: 3,
       durationS,
       bpm: 0,
       beatS: 0,
       firstBarS: 0,
       confidence: 0,
       ...blockReadings(energies, frameRate, starts, NO_PULSE_BLOCK_S),
+      sure: [],
       blockS: NO_PULSE_BLOCK_S,
     };
   };
@@ -368,8 +517,16 @@ export function analyzeSamples(
   const confidence = Math.max(0, Math.min(1, (ratio - 1.5) / 4.5));
   if (confidence < MIN_CONFIDENCE) return { ...noPulse(), confidence };
 
-  const beatS = period / frameRate;
-  const beatPhaseS = phase / frameRate;
+  const settled = settleGrid(
+    fineOnsets(energies.fineLow, energies.fineFull),
+    sampleRate / FINE,
+    period / frameRate,
+    phase / frameRate,
+    durationS,
+  );
+  const { beatS } = settled;
+  const beatPhaseS =
+    settled.phaseS - Math.floor(settled.phaseS / beatS) * beatS;
 
   // WHICH BEAT OF FOUR IS THE ONE: the beat where the kick band rises most is
   // the downbeat in nearly all dance music. Crude, and good enough to put
@@ -384,7 +541,11 @@ export function analyzeSamples(
   let downbeat = 0;
   let downbeatScore = -1;
   for (let b = 0; b < 4; b += 1) {
-    const s = combScore(lowOnset, period * 4, phase + b * period);
+    const s = combScore(
+      lowOnset,
+      beatS * 4 * frameRate,
+      (beatPhaseS + b * beatS) * frameRate,
+    );
     if (s > downbeatScore) {
       downbeatScore = s;
       downbeat = b;
@@ -399,13 +560,14 @@ export function analyzeSamples(
   for (let s = firstBarS; s < durationS; s += barS) starts.push(s);
 
   return {
-    version: 2,
+    version: 3,
     durationS,
     bpm: Math.round((60 / beatS) * 100) / 100,
     beatS,
     firstBarS,
     confidence: Math.round(confidence * 1000) / 1000,
     ...blockReadings(energies, frameRate, starts, barS),
+    sure: starts.map(start => (settled.sureAt(start + barS / 2) ? 1 : 0)),
     blockS: barS,
   };
 }

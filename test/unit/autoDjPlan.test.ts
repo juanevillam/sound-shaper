@@ -2,13 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   findDrops,
-  isAutoDjMode,
-  moveFocus,
+  isActiveAutoDjMode,
   nextMoveIndex,
+  restState,
   stateAt,
   type Mix,
 } from '../../src/lib/autoDj/plan';
-import { EQ_PRESETS } from '../../src/lib/shapeDsp';
 
 const bars = [
   ...Array(8).fill(0.3),
@@ -26,23 +25,23 @@ describe('findDrops', () => {
 
 describe('stateAt', () => {
   const mix: Mix = {
-    style: 'club',
-    seed: 1,
+    setId: 1,
     moves: [
-      { atS: 2, gains: [1, 1, 1, 1, 1], nextRoom: 'off', echo: 'low', rate: 1 },
-      { atS: 5, nextRoom: 'medium' },
-      { atS: 9, rate: 1.1, gains: [0, 0, 0, 0, 0] },
+      { atS: 2, ...restState(), gains: [1, 1, 1, 1, 1], echo: 'low' },
+      { atS: 5, nextRoom: 'medium', bass: 'high' },
+      { atS: 9, rate: 0.7, speed: 'ultraSlowed', keepPitch: false },
     ],
   };
 
   it('folds every move up to the playhead', () => {
     expect(stateAt(mix, 6)).toEqual({
+      ...restState(),
       gains: [1, 1, 1, 1, 1],
-      nextRoom: 'medium',
       echo: 'low',
-      rate: 1,
+      nextRoom: 'medium',
+      bass: 'high',
     });
-    expect(stateAt(mix, 9).rate).toBe(1.1);
+    expect(stateAt(mix, 9).speed).toBe('ultraSlowed');
   });
 
   it('finds the next move after a time', () => {
@@ -52,57 +51,11 @@ describe('stateAt', () => {
   });
 });
 
-describe('isAutoDjMode', () => {
-  it('accepts only the three valid modes', () => {
-    expect(isAutoDjMode('off')).toBe(true);
-    expect(isAutoDjMode('sound')).toBe(true);
-    expect(isAutoDjMode('all')).toBe(true);
-    expect(isAutoDjMode('other')).toBe(false);
-    expect(isAutoDjMode(null)).toBe(false);
-  });
-});
-
-describe('moveFocus', () => {
-  const base = {
-    gains: [0, 0, 0, 0, 0],
-    nextRoom: 'off' as const,
-    echo: 'off' as const,
-    rate: 1,
-    keepPitch: true,
-  };
-
-  it('prefers an activated control over a reset to default', () => {
-    // Drop: nextRoom resets from 'low' to 'off' while Bass Boost preset turns on.
-    expect(
-      moveFocus(
-        { ...base, nextRoom: 'low' },
-        { nextRoom: 'off', gains: [...EQ_PRESETS[1].gains] },
-      ),
-    ).toBe('presets');
-  });
-
-  it('prioritizes discrete controls above EQ sweeps', () => {
-    expect(
-      moveFocus(base, {
-        gains: [1, 2, 0, -1, 0],
-        rate: 1.05,
-      }),
-    ).toBe('speed');
-    expect(
-      moveFocus(base, {
-        rate: 1.05,
-        keepPitch: false,
-      }),
-    ).toBe('keepPitch');
-    expect(
-      moveFocus(base, {
-        echo: 'medium',
-        nextRoom: 'low',
-      }),
-    ).toBe('nextRoom');
-  });
-
-  it('returns null when nothing in the move differs from current state', () => {
-    expect(moveFocus(base, { rate: 1, nextRoom: 'off' })).toBeNull();
+describe('isActiveAutoDjMode', () => {
+  it('accepts the two ways to play, and nothing else', () => {
+    expect(isActiveAutoDjMode('sound')).toBe(true);
+    expect(isActiveAutoDjMode('all')).toBe(true);
+    expect(isActiveAutoDjMode('off')).toBe(false);
+    expect(isActiveAutoDjMode(null)).toBe(false);
   });
 });

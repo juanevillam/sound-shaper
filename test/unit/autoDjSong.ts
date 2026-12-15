@@ -31,7 +31,7 @@ export function songOf(bpm: number, parts: Part[] = PARTS): SongMap {
   const blockS = bpm > 0 ? beatS * 4 : 2;
   const firstBarS = bpm > 0 ? 0.2 : 0;
   return {
-    version: 2,
+    version: 3,
     durationS: firstBarS + bars.length * blockS + 1,
     bpm,
     beatS,
@@ -40,6 +40,7 @@ export function songOf(bpm: number, parts: Part[] = PARTS): SongMap {
     bars,
     bass,
     bright,
+    sure: bars.map(() => 1),
     blockS,
   };
 }

@@ -13,7 +13,7 @@ import { ANALYSIS_SAMPLE_RATE, analyzeSamples, type SongMap } from './analysis';
 // ---------------------------------------------------------------------------
 
 /** Bumps with `SongMap.version` or the analysis recipe. */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v4';
 
 const memory = new Map<string, Promise<SongMap | null>>();
 
@@ -110,7 +110,8 @@ async function readCached(path: string): Promise<SongMap | null> {
       await FileSystem.readAsStringAsync(path),
     ) as SongMap;
     if (
-      parsed.version === 2 &&
+      parsed.version === 3 &&
+      Array.isArray(parsed.sure) &&
       Array.isArray(parsed.bars) &&
       Array.isArray(parsed.bass) &&
       Array.isArray(parsed.bright)

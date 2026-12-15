@@ -33,6 +33,7 @@ import {
   NEXT_ROOM_SWEEP_SECONDS,
   softClipCurve,
   spaceImpulse,
+  warmReverb,
   spaceTrimDb,
   type ActiveEffectLevel,
   type EffectLevel,
@@ -208,6 +209,16 @@ type Graph = {
 };
 
 let context: AudioContext | null = null;
+/** `AudioTagHandle`, with what the library keeps to itself. */
+type InternalAudioTagHandle = AudioTagHandle & {
+  getFileSourceNode?: () => { readonly currentTime: number } | null;
+};
+/** What holds the sound back, in seconds: see `heardPosition`. */
+const STRETCH_IN_S = 0.06;
+const STRETCH_OUT_S = 0.06;
+const RENDER_S = 0.01;
+const LIMITER_S = 0.064;
+
 let handle: AudioTagHandle | null = null;
 let graph: Graph | null = null;
 
@@ -837,6 +848,38 @@ export const audioEngine = {
   getContext(): AudioContext {
     if (!context) context = new AudioContext();
     return context;
+  },
+
+  /** Make Reverb's rooms before they are asked for. See `warmReverb`. */
+  warmReverb: (): (() => void) =>
+    warmReverb(audioEngine.getContext().sampleRate),
+
+  /**
+   * WHERE IN THE SOUND THE SPEAKER IS, in seconds, or null with nothing
+   * loaded. Not the playhead: that is told ten times a second by way of React,
+   * 125 ms late at the median, and it counts what the engine has TAKEN IN, not
+   * what has come out. The stretcher keeps 60 ms either side of what it plays,
+   * and each soft limiter about 64 ms more (its 2× resampling), so the same
+   * beat is heard 100 ms after its place on one set and 300 on another. That
+   * is nothing to a scrubber and everything to a light.
+   *
+   * MEASURED (2026-12-15) by matching the analyser's low end to the file's own
+   * at each speed and with the limiters in and out.
+   */
+  heardPosition(rate: number, outputLatencyS = 0): number | null {
+    const source = (
+      handle as InternalAudioTagHandle | null
+    )?.getFileSourceNode?.();
+    if (!source || !context) return null;
+    const limiters =
+      (graph?.bassShaper ? 1 : 0) + (graph?.spaceLimiter ? 1 : 0);
+    const lateS =
+      STRETCH_IN_S / rate +
+      STRETCH_OUT_S +
+      RENDER_S +
+      limiters * LIMITER_S +
+      outputLatencyS;
+    return source.currentTime - lateS * rate;
   },
 
   registerHandle(next: AudioTagHandle | null): void {

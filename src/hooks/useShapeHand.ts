@@ -8,9 +8,9 @@ import { useShaperStore } from '@/store/shaper';
  *
  * `byHand`: ANY CONTROL TAKES THE SHAPE BACK FROM THE DJ. Moving one while it
  * mixes would be overwritten on the next beat, which reads as the control not
- * working. So the DJ stops and the sound stays where it is — not restored,
- * because snapping back to the pre-DJ shape under the person's finger would
- * undo the move they just made. See `store/autoDj.ts`.
+ * working. So the DJ stops, and the person's own shape comes back with the
+ * move made on top of it: that shape is what the sheet was showing all along
+ * (`shaper.tsx`).
  *
  * `ownedByStyle`: A CONTROL A STYLE OWNS — the speed and the pitch switch —
  * TAKES THE STYLE AWAY. The Style row then reads Custom, the Presets row's own
@@ -24,7 +24,7 @@ export function useShapeHand() {
   const byHand =
     <A extends unknown[]>(action: (...args: A) => void) =>
     (...args: A) => {
-      if (useAutoDjStore.getState().on) stopDj({ restore: false });
+      if (useAutoDjStore.getState().on) stopDj({ restore: true });
       action(...args);
     };
 

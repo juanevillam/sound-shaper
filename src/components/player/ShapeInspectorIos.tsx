@@ -56,7 +56,7 @@ export const cellWidthOf = (scopeWidth: number): number =>
 
 /**
  * A hosted scope at the top of a grouped cell, bled into the cell's 15pt top
- * and 20pt side insets so it spans the whole card at its exact 48pt height.
+ * and 20pt side insets so it spans the whole card at its exact 64pt height.
  * Paired with the control under it in one `VStack(spacing: 15)` cell: a
  * standalone scope cell would be clamped to iOS 26's 52pt minimum row height.
  */

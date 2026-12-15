@@ -109,13 +109,40 @@ export const translations = {
       // DJ JUAN (2026-11-04, renamed 2026-11-08).
       autoDj: 'DJ Juan',
       autoDjDescription:
-        'Mixes this sound or your whole library on the beat, differently every time.',
-      autoDjPreparing: 'Reading Library',
-      autoDjProgress: '{ready} of {total}',
-      autoDjMode: {
-        off: 'Off',
-        sound: 'This Sound',
-        all: 'All Sounds',
+        'Plays this sound, or your whole library, through one of 70 sets of effects that follow the beat.',
+      // DJ JUAN'S SCREEN. The sets' own names (`lib/autoDj/setLibrary.ts`)
+      // are proper names, the same in every language.
+      dj: {
+        mode: { sound: 'This Sound', all: 'All Sounds' },
+        choose: 'Choose a Set',
+        idle: 'Tap or slide over the pads to choose.',
+        readingSound: 'Reading the sound…',
+        readingLibrary: 'Reading library: {ready} of {total}',
+        shuffle: 'Shuffle',
+        stop: 'Stop',
+        pad: 'Set {n}, {name}, {family}',
+        inBars: 'Next: {what} in {n} bars',
+        inOneBar: 'Next: {what} in 1 bar',
+        inSeconds: 'Next: {what} in {n} s',
+        cue: {
+          intro: 'Intro',
+          verse: 'Verse',
+          build: 'Build',
+          peak: 'Drop',
+          break: 'Break',
+          outro: 'Outro',
+          restart: 'Restart',
+          cut: 'New Sound',
+        },
+        family: {
+          slowed: 'Slowed',
+          ultra: 'Ultra',
+          spedUp: 'Sped Up',
+          bass: 'Bass',
+          space: 'Space',
+          orbit: '8D',
+          echo: 'Echo',
+        },
       },
       shape: {
         title: 'Shape',
@@ -301,7 +328,7 @@ export const translations = {
         // behind the row, in Apple's construction (App Store: "Account info,
         // payments and settings"). Sentence case, no period: it is a
         // description, not a label.
-        summary: 'Account info, trophies and DJ Juan',
+        summary: 'Account info and trophies',
       },
       manageAccount: {
         infoTitle: 'Account Information',
@@ -356,40 +383,6 @@ export const translations = {
         light: 'Light',
         dark: 'Dark',
         system: 'Automatic',
-      },
-      autoDj: {
-        title: 'DJ Juan',
-        preset: {
-          classic: 'Classic',
-          custom: 'Custom',
-        },
-        flowTitle: 'Flow',
-        pace: {
-          label: 'Pace',
-          calm: 'Calm',
-          balanced: 'Balanced',
-          lively: 'Lively',
-        },
-        vibe: {
-          label: 'Tempo Vibe',
-          auto: 'Auto',
-          slowed: 'Slowed',
-          normal: 'Normal',
-          hyper: 'Sped Up',
-        },
-        controlsTitle: 'Controls',
-        controlsHint:
-          'Turn any control off so DJ Juan leaves it untouched, or raise it for bolder moves.',
-        keepPitch: {
-          auto: 'Auto',
-          on: 'Always On',
-          off: 'Always Off',
-        },
-        skips: {
-          label: 'Forward Skips',
-        },
-        randomize: 'Randomize',
-        reset: 'Reset to Classic',
       },
       install: {
         label: 'Install App',
@@ -551,13 +544,40 @@ export const translations = {
       },
       autoDj: 'DJ Juan',
       autoDjDescription:
-        'Mezcla este sonido o toda tu biblioteca al ritmo, distinto cada vez.',
-      autoDjPreparing: 'Leyendo biblioteca',
-      autoDjProgress: '{ready} de {total}',
-      autoDjMode: {
-        off: 'No',
-        sound: 'Este sonido',
-        all: 'Todos',
+        'Reproduce este sonido, o toda tu biblioteca, con uno de sus 70 sets de efectos que siguen el ritmo.',
+      // DJ JUAN'S SCREEN. The sets' own names (`lib/autoDj/setLibrary.ts`)
+      // are proper names, the same in every language.
+      dj: {
+        mode: { sound: 'Este sonido', all: 'Todos' },
+        choose: 'Elige un set',
+        idle: 'Toca o desliza sobre los pads para elegir.',
+        readingSound: 'Leyendo el sonido…',
+        readingLibrary: 'Leyendo biblioteca: {ready} de {total}',
+        shuffle: 'Aleatorio',
+        stop: 'Detener',
+        pad: 'Set {n}, {name}, {family}',
+        inBars: 'Siguiente: {what} en {n} compases',
+        inOneBar: 'Siguiente: {what} en 1 compás',
+        inSeconds: 'Siguiente: {what} en {n} s',
+        cue: {
+          intro: 'Intro',
+          verse: 'Verso',
+          build: 'Subida',
+          peak: 'Drop',
+          break: 'Pausa',
+          outro: 'Final',
+          restart: 'Reinicio',
+          cut: 'Nuevo sonido',
+        },
+        family: {
+          slowed: 'Lento',
+          ultra: 'Ultra',
+          spedUp: 'Rápido',
+          bass: 'Graves',
+          space: 'Espacio',
+          orbit: '8D',
+          echo: 'Eco',
+        },
       },
       shape: {
         title: 'Moldear',
@@ -701,7 +721,7 @@ export const translations = {
       account: {
         sheetTitle: 'Cuenta',
         noName: 'Tu cuenta',
-        summary: 'Información de la cuenta, trofeos y DJ Juan',
+        summary: 'Información de la cuenta y trofeos',
       },
       manageAccount: {
         infoTitle: 'Información de la cuenta',
@@ -752,40 +772,6 @@ export const translations = {
         light: 'Claro',
         dark: 'Oscuro',
         system: 'Automático',
-      },
-      autoDj: {
-        title: 'DJ Juan',
-        preset: {
-          classic: 'Clásico',
-          custom: 'Personalizado',
-        },
-        flowTitle: 'Ritmo',
-        pace: {
-          label: 'Frecuencia',
-          calm: 'Tranquilo',
-          balanced: 'Equilibrado',
-          lively: 'Movido',
-        },
-        vibe: {
-          label: 'Vibra',
-          auto: 'Automático',
-          slowed: 'Slowed',
-          normal: 'Normal',
-          hyper: 'Acelerado',
-        },
-        controlsTitle: 'Controles',
-        controlsHint:
-          'Apaga cualquier control para que DJ Juan no lo toque, o súbelo para cambios más fuertes.',
-        keepPitch: {
-          auto: 'Automático',
-          on: 'Siempre sí',
-          off: 'Siempre no',
-        },
-        skips: {
-          label: 'Saltos adelante',
-        },
-        randomize: 'Aleatorizar',
-        reset: 'Restablecer a Clásico',
       },
       install: {
         label: 'Instalar aplicación',
@@ -943,13 +929,40 @@ export const translations = {
         spedUp: '加速',
       },
       autoDj: 'DJ Juan',
-      autoDjDescription: '跟随节拍混音当前音频或整个资料库，每次都不同。',
-      autoDjPreparing: '正在读取资料库',
-      autoDjProgress: '{ready}/{total}',
-      autoDjMode: {
-        off: '关闭',
-        sound: '当前音频',
-        all: '所有音频',
+      autoDjDescription: '用 70 套跟随节拍的效果组合播放当前音频或整个资料库。',
+      // DJ JUAN'S SCREEN. The sets' own names (`lib/autoDj/setLibrary.ts`)
+      // are proper names, the same in every language.
+      dj: {
+        mode: { sound: '当前音频', all: '所有音频' },
+        choose: '选择组合',
+        idle: '轻点或在打击垫上滑动以选择。',
+        readingSound: '正在读取音频…',
+        readingLibrary: '正在读取资料库：{ready}/{total}',
+        shuffle: '随机',
+        stop: '停止',
+        pad: '组合 {n}，{name}，{family}',
+        inBars: '接下来：{n} 小节后{what}',
+        inOneBar: '接下来：1 小节后{what}',
+        inSeconds: '接下来：{n} 秒后{what}',
+        cue: {
+          intro: '前奏',
+          verse: '主歌',
+          build: '铺垫',
+          peak: '高潮',
+          break: '间歇',
+          outro: '尾奏',
+          restart: '重新开始',
+          cut: '切换音频',
+        },
+        family: {
+          slowed: '慢速',
+          ultra: '超慢',
+          spedUp: '加速',
+          bass: '低音',
+          space: '空间',
+          orbit: '8D',
+          echo: '回声',
+        },
       },
       shape: {
         title: '塑形',
@@ -1091,7 +1104,7 @@ export const translations = {
       account: {
         sheetTitle: '账户',
         noName: '你的账户',
-        summary: '账户信息、奖杯和 DJ Juan',
+        summary: '账户信息和奖杯',
       },
       manageAccount: {
         infoTitle: '账户信息',
@@ -1140,39 +1153,6 @@ export const translations = {
         light: '浅色',
         dark: '深色',
         system: '自动',
-      },
-      autoDj: {
-        title: 'DJ Juan',
-        preset: {
-          classic: '经典',
-          custom: '自定',
-        },
-        flowTitle: '节奏',
-        pace: {
-          label: '频率',
-          calm: '舒缓',
-          balanced: '均衡',
-          lively: '活跃',
-        },
-        vibe: {
-          label: '速度氛围',
-          auto: '自动',
-          slowed: '放慢',
-          normal: '原速',
-          hyper: '加速',
-        },
-        controlsTitle: '控制项',
-        controlsHint: '关闭任意项即可让 DJ Juan 保持不动，调高则变化更明显。',
-        keepPitch: {
-          auto: '自动',
-          on: '始终保持',
-          off: '始终关闭',
-        },
-        skips: {
-          label: '向前跳转',
-        },
-        randomize: '随机生成',
-        reset: '恢复经典',
       },
       install: {
         label: '安装应用',

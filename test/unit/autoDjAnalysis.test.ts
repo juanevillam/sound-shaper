@@ -83,3 +83,60 @@ describe('analyzeSamples', () => {
     expect(map.bars.length).toBe(15);
   });
 });
+
+describe('the settled grid', () => {
+  const SR = 11025;
+  /** Kicks at `beatS`, each a short 60 Hz burst. */
+  const kicks = (beatS: number, firstS: number, seconds: number) => {
+    const out = new Float32Array(Math.round(seconds * SR));
+    for (let t = firstS; t < seconds; t += beatS) {
+      const start = Math.round(t * SR);
+      for (let i = 0; i < 0.09 * SR && start + i < out.length; i += 1) {
+        out[start + i] +=
+          Math.sin((2 * Math.PI * 60 * i) / SR) * Math.exp(-i / (0.03 * SR));
+      }
+    }
+    return out;
+  };
+  const offBeat = (map: ReturnType<typeof analyzeSamples>, atS: number) => {
+    const beats = (atS - map.firstBarS) / map.beatS;
+    return (beats - Math.round(beats)) * map.beatS;
+  };
+
+  it('stays within 15 ms of the hits from the first to the last', () => {
+    for (const bpm of [84.3, 97.63, 118.97, 140]) {
+      const beatS = 60 / bpm;
+      const map = analyzeSamples(kicks(beatS, 0.31, 200), SR);
+      for (const n of [4, Math.floor(195 / beatS)]) {
+        expect(Math.abs(offBeat(map, 0.31 + n * beatS))).toBeLessThan(0.015);
+      }
+      expect(map.sure).toHaveLength(map.bars.length);
+      expect(map.sure.filter(Boolean).length / map.sure.length).toBeGreaterThan(
+        0.9,
+      );
+    }
+  });
+
+  it('is not sure where the hits are clear and fall somewhere else', () => {
+    const song = kicks(0.5, 0.2, 120);
+    // A third of a beat late, for forty seconds.
+    song.set(kicks(0.5, 0.2 + 0.5 / 3, 40), 40 * SR);
+    const map = analyzeSamples(song, SR);
+    const sureAt = (s: number) =>
+      map.sure[Math.floor((s - map.firstBarS) / (map.beatS * 4))];
+    expect(sureAt(20)).toBe(1);
+    expect(sureAt(60)).toBe(0);
+    expect(sureAt(100)).toBe(1);
+  });
+
+  it('holds the beat through a quiet stretch of a song that keeps it', () => {
+    const song = kicks(0.5, 0.2, 120);
+    // Only a held note, from 50 s to 66.
+    for (let i = 50 * SR; i < 66 * SR; i += 1) {
+      song[i] = 0.2 * Math.sin((2 * Math.PI * 220 * i) / SR);
+    }
+    const map = analyzeSamples(song, SR);
+    const bar = Math.floor((58 - map.firstBarS) / (map.beatS * 4));
+    expect(map.sure[bar]).toBe(1);
+  });
+});

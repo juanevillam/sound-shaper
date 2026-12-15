@@ -3,6 +3,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 type NativeAudioSession = {
   excludeFromBackup: (path: string) => void;
   isOtherAudioPlaying: () => boolean;
+  outputLatency: () => number;
 };
 
 /**
@@ -18,6 +19,13 @@ const native = requireOptionalNativeModule<NativeAudioSession>('AudioSession');
  */
 export const isOtherAudioPlaying = (): boolean =>
   native ? native.isOtherAudioPlaying() : true;
+
+/**
+ * Seconds between this app playing something and it being heard: next to
+ * nothing on the speaker, about a fifth of a second on Bluetooth. 0 without
+ * the native module, or in a build from before it knew.
+ */
+export const outputLatency = (): number => native?.outputLatency?.() ?? 0;
 
 /**
  * Keep a directory — and everything in it — out of the iCloud / Finder

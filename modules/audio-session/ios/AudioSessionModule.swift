@@ -11,6 +11,12 @@ public class AudioSessionModule: Module {
       AVAudioSession.sharedInstance().isOtherAudioPlaying
     }
 
+    // Seconds between the app playing something and it being heard: next to
+    // nothing on the speaker, a fifth of a second on Bluetooth headphones.
+    Function("outputLatency") { () -> Double in
+      AVAudioSession.sharedInstance().outputLatency
+    }
+
     // Keep a directory (and so everything in it) out of iCloud and Finder
     // backups. For RE-DOWNLOADABLE content kept in Documents, which Apple's
     // data-storage guidance asks to be excluded. Takes a `file://` URI or a

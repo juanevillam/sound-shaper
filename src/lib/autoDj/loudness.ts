@@ -11,9 +11,10 @@
 // `DJ_TARGET_DB`, never boosted toward it: each trim in the chain was sized so
 // its own peak cannot clip, and make-up gain on top of a trim would undo that.
 // So the target sits at the level of the DJ's usual sustained states (a
-// shaped curve, a wall over a flat curve), and the choreography keeps away
-// from the states that would fall far under it — a held wall stands on a flat
-// curve, and Echo goes no further than Low (`set.ts`).
+// shaped curve, a wall over a flat curve), and the sets keep away from the
+// states that would fall far under it — a held wall stands on a flat curve
+// (`choreography.ts`), and no scene stacks more than three add-ons
+// (`setLibrary.ts`).
 //
 // An estimate, not a meter: the curve's magnitude response weighted by an
 // approximate K-weighting over a pink spectrum, plus each trim, plus the
@@ -29,14 +30,20 @@ import {
   type Coefficients,
 } from '../eqResponse';
 import {
+  BASS_BOOST_HZ,
+  BASS_BOOST_LEVELS,
   ECHO_LEVELS,
   EQ_BANDS,
   NEXT_ROOM_LEVELS,
   NEXT_ROOM_SHELF_HZ,
+  REVERB_LEVELS,
 } from '../shapeDsp';
 
 /** Where the set sits, in dB under an untouched sound. */
 export const DJ_TARGET_DB = -9.5;
+
+/** What 8D's mono downmix and equal-power pan cost, wherever the lap is. */
+const EIGHT_D_COST_DB = 3;
 
 const SAMPLE_RATE = 48000;
 const POINTS = 160;
@@ -60,13 +67,18 @@ const SWEEP = Array.from(
 const WEIGHTS = SWEEP.map(hz => kWeight(hz) ** 2);
 const WEIGHT_SUM = WEIGHTS.reduce((a, b) => a + b, 0);
 
+/** The part of a state that changes how loud it plays. */
+export type Audible = Pick<
+  DjState,
+  'gains' | 'nextRoom' | 'echo' | 'reverb' | 'bass' | 'eightD'
+>;
+
 const cache = new Map<string, number>();
 
 /** How loud `state` plays, in dB against the same sound untouched. */
-export function stateLoudnessDb(
-  state: Pick<DjState, 'gains' | 'nextRoom' | 'echo'>,
-): number {
-  const key = `${state.gains.join(',')}|${state.nextRoom}|${state.echo}`;
+export function stateLoudnessDb(state: Audible): number {
+  const { gains, nextRoom, echo, reverb, bass, eightD } = state;
+  const key = [gains, nextRoom, echo, reverb, bass, eightD].join('|');
   const hit = cache.get(key);
   if (hit !== undefined) return hit;
 
@@ -89,6 +101,24 @@ export function stateLoudnessDb(
     // The repeats add their energy: 1 + f² + f⁴ + … of the dry sound.
     trimDb += echoTrim + 10 * Math.log10(1 / (1 - feedback * feedback));
   }
+  if (reverb !== 'off') {
+    // The tail is a `wet²` share of the dry energy on top of it.
+    const { wet, trimDb: reverbTrim } = REVERB_LEVELS[reverb];
+    trimDb += reverbTrim + 10 * Math.log10(1 + wet * wet);
+  }
+  if (bass !== 'off') {
+    const boost = BASS_BOOST_LEVELS[bass];
+    filters.push(
+      coefficientsFor(
+        { hz: BASS_BOOST_HZ, type: 'lowshelf' },
+        boost.boostDb,
+        nyquist,
+      ),
+    );
+    trimDb += boost.trimDb;
+  }
+  // One downmix shared between two ears by an equal-power pan.
+  if (eightD !== 'off') trimDb -= EIGHT_D_COST_DB;
 
   let power = 0;
   SWEEP.forEach((hz, i) => {
@@ -103,6 +133,5 @@ export function stateLoudnessDb(
 }
 
 /** The leveller's setting for `state`: down to the target, never up. */
-export const djLevelDb = (
-  state: Pick<DjState, 'gains' | 'nextRoom' | 'echo'>,
-): number => Math.min(0, DJ_TARGET_DB - stateLoudnessDb(state));
+export const djLevelDb = (state: Audible): number =>
+  Math.min(0, DJ_TARGET_DB - stateLoudnessDb(state));

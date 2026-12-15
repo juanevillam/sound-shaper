@@ -46,13 +46,13 @@ import {
  * - The live wave stops its `rAF` completely once paused and settled.
  */
 
-export const SCOPE_HEIGHT = 48;
+export const SCOPE_HEIGHT = 64;
 const LINE_PAD_Y = 6.5;
 /**
  * Standard iOS 26 inset-grouped Form top cell inset (`15pt`) and horizontal
  * bleed (`20pt`): extending the SVG viewBox upward by `15pt` (`BLEED_TOP`) and
  * horizontally by `±20pt` (`BLEED_X`) while pairing `ScopeRowIos` with the
- * section's first control row in one centered `VStack` cell lets the `48pt`
+ * section's first control row in one centered `VStack` cell lets the `64pt`
  * scope sit flush against the card's top, left, and right borders on every
  * iPhone width (`375pt`..`440pt`) without vertical edge cutoffs or triggering
  * iOS 26's `52pt` `defaultMinListRowHeight` on a standalone scope cell.
@@ -61,11 +61,38 @@ const BLEED_TOP = 15;
 export const SCOPE_BLEED_X = 20;
 const WAVE_OVERSCAN_X = 14;
 const SVG_HEIGHT = SCOPE_HEIGHT + BLEED_TOP;
+/** Where every fill and the live wave end: on the divider. */
+const FILL_BOTTOM_Y = SCOPE_HEIGHT - 0.5;
 /**
- * Where every area fill and the live wave end: on the divider, faded to
- * exactly zero. They once stopped at 1%, which is a visible edge.
+ * WHERE A CURVE THAT FALLS TO NOTHING RUNS FLAT: well clear of the divider, so
+ * the whole wave is seen, with room under it for its fade (Juan, 2026-12-15).
+ * Three tries got here. 6pt of room cut the fade short, and the wave looked
+ * hung over a gap; standing the curves ON the divider closed the gap and hid
+ * the foot of every wave in that line.
  */
-const FILL_BOTTOM_Y = SCOPE_HEIGHT - 1;
+const TRACE_FLOOR_Y = SCOPE_HEIGHT - 20;
+
+/**
+ * A FILL'S FADE, EASED: it lets go slowly all the way down to the divider. A
+ * straight ramp has a visible end, however long it is.
+ */
+const FADE = [
+  ['0%', 1],
+  ['30%', 0.66],
+  ['60%', 0.28],
+  ['82%', 0.08],
+  ['100%', 0],
+] as const;
+const fadeStops = (color: string, opacity: number) =>
+  FADE.map(([offset, share]) => (
+    <Stop
+      key={offset}
+      offset={offset}
+      stopColor={color}
+      stopOpacity={opacity * share}
+    />
+  ));
+
 /** iOS's own separator on a dark sheet's card, sampled off this Form. */
 const SHEET_SEPARATOR_DARK = '#404043';
 
@@ -362,16 +389,7 @@ export function LiveWave({
               x2="0"
               y2={SCOPE_HEIGHT}
             >
-              <Stop
-                offset="0%"
-                stopColor={colors.onSurface}
-                stopOpacity={scheme === 'dark' ? 0.26 : 0.16}
-              />
-              <Stop
-                offset="100%"
-                stopColor={colors.onSurface}
-                stopOpacity={0}
-              />
+              {fadeStops(colors.onSurface, scheme === 'dark' ? 0.3 : 0.18)}
             </LinearGradient>
           </Defs>
           {d ? <Path d={d} fill={`url(#${fillId})`} /> : null}
@@ -660,12 +678,12 @@ export function EchoScope({
 
   const decay = echoDecayRate(fb, rippleAmt);
 
-  const edgeStopOpacity = isDark ? 0.14 : 0.08;
+  const fillOpacity = isDark ? 0.2 : 0.12;
 
   return (
     <ScopeBox width={width}>
       {w => {
-        const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
+        const lineFloor = TRACE_FLOOR_Y;
         const lineSpan = lineFloor - LINE_PAD_Y;
         const maxRise = lineSpan * (0.78 + 0.22 * rippleAmt) * posture;
         const xStart = -WAVE_OVERSCAN_X;
@@ -690,16 +708,7 @@ export function EchoScope({
           <>
             <Defs>
               <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={edgeStopOpacity}
-                />
-                <Stop
-                  offset="100%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={0}
-                />
+                {fadeStops(colors.onSurface, fillOpacity)}
               </LinearGradient>
             </Defs>
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
@@ -766,14 +775,14 @@ export function NextRoomScope({
   );
   const fillId = useSvgId('room-fill');
 
-  const edgeStopOpacity = isDark ? 0.14 : 0.08;
+  const fillOpacity = isDark ? 0.2 : 0.12;
 
   return (
     <ScopeBox width={width}>
       {w => {
         const topY =
           ROOM_TOP_STANDBY + (ROOM_TOP_LIVE - ROOM_TOP_STANDBY) * awake;
-        const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
+        const lineFloor = TRACE_FLOOR_Y;
         const y = (db: number) =>
           topY +
           (Math.min(0, Math.max(ROOM_FLOOR_DB, db)) / ROOM_FLOOR_DB) *
@@ -796,16 +805,7 @@ export function NextRoomScope({
           <>
             <Defs>
               <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={edgeStopOpacity}
-                />
-                <Stop
-                  offset="100%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={0}
-                />
+                {fadeStops(colors.onSurface, fillOpacity)}
               </LinearGradient>
             </Defs>
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
@@ -866,12 +866,12 @@ export function ReverbScope({
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
   const fillId = useSvgId('reverb-fill');
 
-  const edgeStopOpacity = isDark ? 0.14 : 0.08;
+  const fillOpacity = isDark ? 0.2 : 0.12;
 
   return (
     <ScopeBox width={width}>
       {w => {
-        const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
+        const lineFloor = TRACE_FLOOR_Y;
         const lineSpan = lineFloor - LINE_PAD_Y;
         const xStart = -WAVE_OVERSCAN_X;
         const xEnd = w + WAVE_OVERSCAN_X;
@@ -920,16 +920,7 @@ export function ReverbScope({
           <>
             <Defs>
               <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={edgeStopOpacity}
-                />
-                <Stop
-                  offset="100%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={0}
-                />
+                {fadeStops(colors.onSurface, fillOpacity)}
               </LinearGradient>
             </Defs>
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
@@ -994,12 +985,12 @@ export function BassBoostScope({
   ];
   const fillId = useSvgId('bass-fill');
 
-  const edgeStopOpacity = isDark ? 0.14 : 0.08;
+  const fillOpacity = isDark ? 0.2 : 0.12;
 
   return (
     <ScopeBox width={width}>
       {w => {
-        const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
+        const lineFloor = TRACE_FLOOR_Y;
         const y = (db: number) =>
           lineFloor -
           (Math.max(0, Math.min(BASS_TOP_DB, db)) / BASS_TOP_DB) *
@@ -1022,16 +1013,7 @@ export function BassBoostScope({
           <>
             <Defs>
               <LinearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-                <Stop
-                  offset="0%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={edgeStopOpacity}
-                />
-                <Stop
-                  offset="100%"
-                  stopColor={colors.onSurface}
-                  stopOpacity={0}
-                />
+                {fadeStops(colors.onSurface, fillOpacity)}
               </LinearGradient>
             </Defs>
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
