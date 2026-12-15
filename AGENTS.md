@@ -1166,8 +1166,10 @@ control, and the sheet is four cards (the EQ's is the one tall enough to scroll)
   **THE TABS ARE A SEGMENTED CONTROL THAT SCROLLS** (Juan, 2026-12-15): one
   44pt capsule track, a sliding thumb, edges that fade while there are more
   tabs past them, the selected one centred. It is bigger than the
-  Off/Low/Medium/High control because it is the level above it. NOTHING marks
-  which effects are on: a dot was tried and turned down. Square
+  Off/Low/Medium/High control because it is the level above it. NOTHING on the tabs
+  marks which effects are on: a dot was tried and turned down. The footer says
+  it in words instead ("Also on: Reverb Medium, Echo Low."), and only while
+  something besides the selected tab is on. Square
   tiles (a name over its value) came first and he could not tell what they
   were; drawn gauges before them read as decoration. Every label is full ink —
   muting the effects that are off read as disabled tabs. RN rather than a

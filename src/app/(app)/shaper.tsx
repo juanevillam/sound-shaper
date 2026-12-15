@@ -321,6 +321,30 @@ function ShaperSheetScreen() {
     selected === 'eq' ? eqActive : levels[selected] !== 'off';
 
   /**
+   * THE OTHER EFFECTS THAT ARE ON, in words under the card (Juan, 2026-12-15).
+   * Effects stack, so a forgotten Reverb colours what Bass sounds like, and
+   * the tabs say nothing about it: a dot there was turned down, and it only
+   * ever said "something". Nothing shows while nothing else is on.
+   */
+  const alsoOn = INSPECTOR_KEYS.flatMap(key => {
+    if (key === selected) return [];
+    if (key === 'eq' ? !eqActive : levels[key] === 'off') return [];
+    const [name, value] =
+      key === 'eq'
+        ? [t('player.eq.title'), presetSummary]
+        : [effects[key].label, shaperLevelLabel(t, levels[key])];
+    return [
+      t('player.shape.alsoOnItem')
+        .replace('{name}', name)
+        .replace('{value}', value),
+    ];
+  }).join(t('player.shape.alsoOnSeparator'));
+  const inspectorDescription =
+    selected === 'eq'
+      ? t('player.eq.description')
+      : effects[selected].description;
+
+  /**
    * MONOCHROME FILLS, the same conversion `PlayerScrubber.ios.tsx` already
    * made. A slider's played portion says the same thing its thumb position
    * says, so the colour there carries nothing — it was blue only because
@@ -547,7 +571,8 @@ function ShaperSheetScreen() {
 
         {/* THE INSPECTOR: the tabs, then the selected one's rows — its scope
           sharing a row with its first control, every further control a row
-          of its own, and what it does as the section's footer. The header names it and says its value, the way
+          of its own, and what it does as the section's footer, with the other
+          effects that are on. The header names it and says its value, the way
           Playback Speed's does. Nothing here animates: a tab switch is a
           change of page, and the cross-slide it once had appears nowhere
           else in the app (Juan, 2026-12-15). */}
@@ -555,9 +580,9 @@ function ShaperSheetScreen() {
           header={valueHeader(inspectorTitle, inspectorValue, inspectorValueOn)}
           footer={
             <SwiftUIText>
-              {selected === 'eq'
-                ? t('player.eq.description')
-                : effects[selected].description}
+              {alsoOn
+                ? `${inspectorDescription}\n${t('player.shape.alsoOn').replace('{items}', alsoOn)}`
+                : inspectorDescription}
             </SwiftUIText>
           }
         >
