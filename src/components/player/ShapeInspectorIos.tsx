@@ -19,10 +19,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+
 import { useAppTheme } from '@/core';
 import type { ShapeEffect } from '@/lib/shapeEffects';
 
-import { SCOPE_BLEED_X, SCOPE_HEIGHT } from './ShapeScopesIos';
+import { LiveWave, SCOPE_BLEED_X, SCOPE_HEIGHT } from './ShapeScopesIos';
 
 // ---------------------------------------------------------------------------
 // THE SHAPE SHEET'S INSPECTOR (Juan picked it, 2026-12-14): a bar of
@@ -60,9 +62,11 @@ export const cellWidthOf = (scopeWidth: number): number =>
  */
 export function ScopeRowIos({
   width,
+  playing,
   children,
 }: {
   width: number;
+  playing: boolean;
   children: ReactElement;
 }) {
   const hostWidth = width + SCOPE_BLEED_X * 2;
@@ -89,6 +93,9 @@ export function ScopeRowIos({
             collapsable={false}
             style={{ width: hostWidth, height: SCOPE_HEIGHT }}
           >
+            <View style={StyleSheet.absoluteFill}>
+              <LiveWave playing={playing} width={width} />
+            </View>
             {children}
           </View>
         </RNHostView>
@@ -111,10 +118,12 @@ export const INSPECTOR_KEYS: readonly InspectorKey[] = [
 ];
 
 /** The bar's box — stated, so the native row never waits on a measurement. */
-export const TILE_STRIP_HEIGHT = 32;
+export const TILE_STRIP_HEIGHT = 44;
 /** A tab's label inset, each side, and the gap the thumb leaves the track. */
-const TAB_PADDING_X = 12;
-const TRACK_INSET = 2;
+const TAB_PADDING_X = 18;
+const TRACK_INSET = 3;
+/** How far in from an edge the bar fades while there is more past it. */
+const EDGE_FADE = 40;
 
 /**
  * THE INSPECTOR'S TABS ARE A SEGMENTED CONTROL THAT SCROLLS (Juan,
@@ -127,16 +136,20 @@ const TRACK_INSET = 2;
  * 393pt card (Spanish worse). A native segmented Picker cannot scroll and
  * cannot mark which effects are on, which is why this one is RN.
  *
- * WHICH EFFECTS ARE ON is a dot beside the label, out of the layout so it
- * never shifts a tab. Muting the labels of the ones that are off was tried
- * and read as DISABLED tabs, and every label of the control below is ink.
- * The selected tab's value is in the section header.
+ * BIGGER THAN THE CONTROL UNDER IT, because it is the level above it: 44pt
+ * tall with a Subheadline label, so Off/Low/Medium/High reads as its child.
+ * At this size the bar runs past the card. An edge with more tabs past it
+ * FADES — a cut label cannot be relied on to say so, because on one width the
+ * cut lands exactly between two tabs — and the selected tab centres itself,
+ * so both neighbours show.
+ *
+ * NOTHING HERE MARKS WHICH EFFECTS ARE ON. A dot beside the label was tried
+ * and turned down, and muted labels read as disabled tabs. The section header
+ * says the selected one's value; the player's Shape summary lists the rest.
  */
 export type Tile = {
   key: InspectorKey;
   label: string;
-  /** Away from its default: an effect on, a curve that is not flat. */
-  on: boolean;
   /** Spoken: the full name and its state ("Reverb, Medium"). */
   a11yLabel: string;
 };
@@ -164,7 +177,8 @@ export function ShapeTilesIos({
   const isDark = scheme === 'dark';
   const reduceMotion = useReducedMotion();
   const scroller = useRef<ScrollView>(null);
-  const offsetX = useRef(0);
+  const [contentW, setContentW] = useState(0);
+  const [edges, setEdges] = useState({ left: false, right: true });
   const [boxes, setBoxes] = useState<Record<string, { x: number; w: number }>>(
     {},
   );
@@ -177,7 +191,8 @@ export function ShapeTilesIos({
     if (!box) return;
     // The first placement lands; every later one slides, as a segmented
     // control's thumb does.
-    if (!placed.current || reduceMotion) {
+    const first = !placed.current;
+    if (first || reduceMotion) {
       thumbX.value = box.x;
       thumbW.value = box.w;
       placed.current = true;
@@ -185,14 +200,11 @@ export function ShapeTilesIos({
       thumbX.value = withTiming(box.x, THUMB_TIMING);
       thumbW.value = withTiming(box.w, THUMB_TIMING);
     }
-    const left = box.x;
-    const right = box.x + box.w + TRACK_INSET * 2;
-    if (left < offsetX.current) {
-      scroller.current?.scrollTo({ x: Math.max(0, left - 8), animated: true });
-    } else if (right > offsetX.current + width) {
-      scroller.current?.scrollTo({ x: right - width + 8, animated: true });
-    }
-  }, [box, reduceMotion, thumbW, thumbX, width]);
+    // `scrollTo` does not clamp an overshoot on iOS, so it is clamped here.
+    const limit = Math.max(0, contentW - width);
+    const x = Math.min(limit, Math.max(0, box.x + box.w / 2 - width / 2));
+    scroller.current?.scrollTo({ x, animated: !first && !reduceMotion });
+  }, [box, contentW, reduceMotion, thumbW, thumbX, width]);
 
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: thumbX.value }],
@@ -202,6 +214,8 @@ export function ShapeTilesIos({
   // Apple's segmented control: tertiarySystemFill track, a white thumb in
   // light and systemGray2-dark in dark.
   const track = isDark ? 'rgba(118,118,128,0.24)' : 'rgba(118,118,128,0.12)';
+  // The track as it lands on the card, opaque, for the edge fades.
+  const ground = isDark ? '#3E3E41' : '#EEEEEF';
   const thumb = isDark ? '#636366' : '#FFFFFF';
 
   return (
@@ -210,8 +224,16 @@ export function ShapeTilesIos({
         ref={scroller}
         horizontal
         showsHorizontalScrollIndicator={false}
+        onContentSizeChange={w => {
+          setContentW(w);
+        }}
         onScroll={event => {
-          offsetX.current = event.nativeEvent.contentOffset.x;
+          const { x } = event.nativeEvent.contentOffset;
+          const left = x > 4;
+          const right = x < contentW - width - 4;
+          setEdges(prev =>
+            prev.left === left && prev.right === right ? prev : { left, right },
+          );
         }}
         scrollEventThrottle={32}
         style={{ width, height: TILE_STRIP_HEIGHT }}
@@ -259,20 +281,38 @@ export function ShapeTilesIos({
                   >
                     {tile.label}
                   </Text>
-                  {tile.on ? (
-                    <View
-                      style={[
-                        styles.dot,
-                        { backgroundColor: colors.onSurface },
-                      ]}
-                    />
-                  ) : null}
                 </View>
               </Pressable>
             );
           })}
         </View>
       </ScrollView>
+      {edges.left ? <EdgeFade side="left" color={ground} /> : null}
+      {edges.right && contentW > width + 4 ? (
+        <EdgeFade side="right" color={ground} />
+      ) : null}
+    </View>
+  );
+}
+
+function EdgeFade({ side, color }: { side: 'left' | 'right'; color: string }) {
+  const solid = side === 'right' ? '100%' : '0%';
+  const clear = side === 'right' ? '0%' : '100%';
+  return (
+    <View pointerEvents="none" style={[styles.fade, { [side]: 0 }]}>
+      <Svg width={EDGE_FADE} height={TILE_STRIP_HEIGHT}>
+        <Defs>
+          <LinearGradient id={`tab-fade-${side}`} x1={clear} x2={solid}>
+            <Stop offset="0" stopColor={color} stopOpacity={0} />
+            <Stop offset="0.8" stopColor={color} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect
+          width={EDGE_FADE}
+          height={TILE_STRIP_HEIGHT}
+          fill={`url(#tab-fade-${side})`}
+        />
+      </Svg>
     </View>
   );
 }
@@ -291,14 +331,6 @@ const styles = StyleSheet.create({
     height: TILE_STRIP_HEIGHT,
     padding: TRACK_INSET,
   },
-  dot: {
-    position: 'absolute',
-    top: 2,
-    right: -6,
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
   thumb: {
     position: 'absolute',
     top: TRACK_INSET,
@@ -312,12 +344,13 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
   },
+  fade: { position: 'absolute', top: 0, width: EDGE_FADE },
   tab: {
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: TAB_PADDING_X,
   },
-  // Apple's segmented label: 13pt, semibold when selected.
-  tabLabel: { fontSize: 13, lineHeight: 18 },
+  // Subheadline, semibold when selected.
+  tabLabel: { fontSize: 15, lineHeight: 20 },
 });

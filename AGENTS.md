@@ -1164,15 +1164,24 @@ control, and the sheet is four cards (the EQ's is the one tall enough to scroll)
   selected one's rows; the section header names it and says its value, and the
   footer says what it does. `components/player/ShapeInspectorIos.tsx`.
   **THE TABS ARE A SEGMENTED CONTROL THAT SCROLLS** (Juan, 2026-12-15): one
-  capsule track, a sliding thumb, a dot on each effect that is on. Square
+  44pt capsule track, a sliding thumb, edges that fade while there are more
+  tabs past them, the selected one centred. It is bigger than the
+  Off/Low/Medium/High control because it is the level above it. NOTHING marks
+  which effects are on: a dot was tried and turned down. Square
   tiles (a name over its value) came first and he could not tell what they
   were; drawn gauges before them read as decoration. Every label is full ink —
   muting the effects that are off read as disabled tabs. RN rather than a
-  segmented `Picker`, which can neither scroll nor carry the dot.
-  **THE DIVIDERS ARE THE FORM'S OWN.** The scope shares a row with its first
-  control (Presets for the EQ, Off/Low/Medium/High for an effect) and every
-  EQ band is a row, so iOS draws each separator. Stacking them in one cell is
-  what made the sheet look crowded next to how it began.
+  segmented `Picker`, which cannot scroll.
+  **ONE DIVIDER, AND EACH SCOPE DRAWS ONE LINE** (Juan, 2026-12-15: "many
+  horizontal lines, kind of messy"). The card's only separator is between
+  Presets and the sliders. The tabs, the scope and an effect's levels have
+  none, the five sliders have none (five tracks are already five lines), and a
+  scope draws its own curve and nothing else: the bottom border, the zero line
+  and the band gridlines are gone. A divider under every row was tried the
+  same day and is what read as messy.
+  **ONE LIVE WAVE BEHIND EVERY TAB.** `LiveWave` is mounted once by
+  `ScopeRowIos`, under whichever scope is shown. Each scope owned one before,
+  so every tab switch threw it away and grew another from zero.
   **THE EQ CURVE IS NOT A CONTROL.** It was dragged point by point, and a
   vertical drag inside a sheet is the sheet's own gesture: up scrolled it,
   down closed it. The bands are five native `Slider`s in whole dB.

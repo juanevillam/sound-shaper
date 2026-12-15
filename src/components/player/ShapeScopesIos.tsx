@@ -6,13 +6,12 @@ import { useReducedMotion } from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
-  Line,
   LinearGradient,
   Path,
   Stop,
 } from 'react-native-svg';
 
-import { useAppTheme, withAlpha } from '@/core';
+import { useAppTheme } from '@/core';
 import { sampleAudio, stepEnvelope } from '@/lib/analyser';
 import { audioEngine } from '@/lib/audioEngine';
 import { coefficientsFor, magnitudeAt } from '@/lib/eqResponse';
@@ -30,23 +29,19 @@ import {
 } from '@/lib/shapeDsp';
 
 /**
- * STUDIO PARAMETER SCOPES (iOS) — Equalizer, Echo, Reverb, Bass Boost and
- * Next Room.
+ * STUDIO PARAMETER SCOPES (iOS) — Equalizer, Echo, Reverb, Bass Boost, 8D and
+ * Next Room, over one shared `LiveWave`.
  *
- * Direct iOS twin of `web/src/ui/Scopes.tsx`:
- * - Single compact height (`SCOPE_HEIGHT = 38`) standardized across all three
- *   previews in `Shape`.
- * - Every trace stays within `[LINE_PAD_Y, SCOPE_HEIGHT - LINE_PAD_Y]`
- *   (`6.5 pt` clear of both top and bottom separator) so the stroke never
- *   touches or blends into the separator line, while area washes and live
- *   spectrum fills anchor flush on the bottom border.
+ * - THE ONLY LINE A SCOPE DRAWS IS ITS OWN CURVE. Each used to carry a bottom
+ *   border, a zero line and band gridlines as well, and with the Form's
+ *   separators that stacked up as rows of horizontal lines (Juan, 2026-12-15).
+ * - Every trace stays within `[LINE_PAD_Y, SCOPE_HEIGHT - LINE_PAD_Y]`, clear
+ *   of the controls above and below it.
  * - Spring glide (`useGlide`) — ONE motion per change. An "edit wake" used
  *   to lift a paused scope to its playing pose for 650 ms after every change
  *   and drop it back, so each level switch moved twice (Juan, 2026-12-15:
  *   "goes up and then goes down"). A scope's pose follows Play alone.
- * - Live post-DSP
- *   spectrum / echo trail (`sampleAudio` + `stepEnvelope`) that stops `rAF`
- *   completely once paused and settled.
+ * - The live wave stops its `rAF` completely once paused and settled.
  */
 
 export const SCOPE_HEIGHT = 48;
@@ -65,15 +60,10 @@ export const SCOPE_BLEED_X = 20;
 const WAVE_OVERSCAN_X = 14;
 const SVG_HEIGHT = SCOPE_HEIGHT + BLEED_TOP;
 /**
- * The bottom divider sits at `y = SCOPE_HEIGHT - 0.5` (spanning `47.0..48.0`).
- * Every area fill and live spectrum/echo trail anchors its bottom edge at
- * `y = SCOPE_HEIGHT - 1` (`47.0`) so it meets the top of the separator cleanly
- * without painting over or hiding the separator line, and every `.scope-line`
- * curve stays within `[LINE_PAD_Y, SCOPE_HEIGHT - LINE_PAD_Y]` (`6.5..41.5`)
- * so the 1.45pt stroke + phosphor halo always keeps ≥ 5pt of clear breathing
- * room above the bottom divider.
+ * Where every area fill and the live wave end. Nothing is drawn there: the
+ * fills fade out into it.
  */
-const DIVIDER_TOP_Y = SCOPE_HEIGHT - 1;
+const FILL_BOTTOM_Y = SCOPE_HEIGHT - 1;
 
 const NYQUIST = 24000;
 const F_LO = 40;
@@ -300,11 +290,9 @@ export function bassBoostDb(level: EffectLevel): number {
 
 function ScopeBox({
   width,
-  separatorColor,
   children,
 }: {
   width: number;
-  separatorColor: string;
   children: (width: number) => ReactNode;
 }) {
   const svgWidth = width + SCOPE_BLEED_X * 2;
@@ -324,14 +312,6 @@ function ScopeBox({
           style={styles.svg}
         >
           {children(width)}
-          <Line
-            x1={-SCOPE_BLEED_X}
-            x2={width + SCOPE_BLEED_X}
-            y1={SCOPE_HEIGHT - 0.5}
-            y2={SCOPE_HEIGHT - 0.5}
-            stroke={separatorColor}
-            strokeWidth={1}
-          />
         </Svg>
       ) : null}
     </View>
@@ -339,10 +319,63 @@ function ScopeBox({
 }
 
 /**
- * Background Indicator #2 for frequency-domain scopes (`EqScope` &
- * `NextRoomScope`): rises smoothly on Play and melts down into `y = height`
- * on Pause before stopping `rAF`.
+ * ONE LIVE WAVE BEHIND EVERY TAB (Juan, 2026-12-15). Each scope used to own
+ * one, so a tab switch threw it away and grew another from zero — tiring to
+ * watch when moving between effects. `ScopeRowIos` mounts this once, under
+ * whichever scope is shown, and it never unmounts with them.
+ *
+ * Fill only, fading to nothing at its base: a stroke ran along the bottom as
+ * one more horizontal line, and a flat fill ended in a hard edge there.
  */
+export function LiveWave({
+  playing,
+  width,
+}: {
+  playing: boolean;
+  width: number;
+}) {
+  const { colors, scheme } = useAppTheme();
+  const reduceMotion = useReducedMotion();
+  const fillId = useSvgId('wave-fill');
+  const d = useLiveSpectrumPath(
+    playing,
+    width,
+    FILL_BOTTOM_Y,
+    SCOPE_HEIGHT * 0.78,
+    reduceMotion,
+  );
+  return (
+    <ScopeBox width={width}>
+      {() => (
+        <>
+          <Defs>
+            <LinearGradient
+              id={fillId}
+              gradientUnits="userSpaceOnUse"
+              x1="0"
+              y1="0"
+              x2="0"
+              y2={SCOPE_HEIGHT}
+            >
+              <Stop
+                offset="0%"
+                stopColor={colors.onSurface}
+                stopOpacity={scheme === 'dark' ? 0.26 : 0.16}
+              />
+              <Stop
+                offset="100%"
+                stopColor={colors.onSurface}
+                stopOpacity={0}
+              />
+            </LinearGradient>
+          </Defs>
+          {d ? <Path d={d} fill={`url(#${fillId})`} /> : null}
+        </>
+      )}
+    </ScopeBox>
+  );
+}
+
 function useLiveSpectrumPath(
   playing: boolean,
   width: number,
@@ -429,7 +462,7 @@ function useLiveSpectrumPath(
 
       if (peak > 0.003) {
         const curve = smoothSvgPath(pts);
-        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const bottom = FILL_BOTTOM_Y.toFixed(1);
         const nextD = `${curve}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
         setPathD(prev => (prev === nextD ? prev : nextD));
       } else {
@@ -501,21 +534,11 @@ export function EqScope({
     coefficientsFor(band, values[i] ?? 0, NYQUIST),
   );
 
-  const spectrumD = useLiveSpectrumPath(
-    playing,
-    width,
-    DIVIDER_TOP_Y,
-    SCOPE_HEIGHT * 0.78,
-    reduceMotion,
-  );
-
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
   const midStopOpacity = isDark ? 0.015 : 0.01;
-  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
-  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
 
   return (
-    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+    <ScopeBox width={width}>
       {w => {
         const mid = SCOPE_HEIGHT / 2;
         const swing = mid - LINE_PAD_Y;
@@ -557,37 +580,6 @@ export function EqScope({
                 />
               </LinearGradient>
             </Defs>
-            {spectrumD ? (
-              <Path
-                d={spectrumD}
-                fill={specFill}
-                stroke={specStroke}
-                strokeWidth={0.75}
-              />
-            ) : null}
-            {EQ_BANDS.map(band => {
-              const bx = freqX(band.hz, w);
-              return (
-                <Line
-                  key={band.hz}
-                  x1={bx}
-                  x2={bx}
-                  y1={-BLEED_TOP}
-                  y2={DIVIDER_TOP_Y}
-                  stroke={colors.listSeparator}
-                  strokeWidth={0.75}
-                  strokeDasharray="1.5, 2"
-                />
-              );
-            })}
-            <Line
-              x1={xStart}
-              x2={xEnd}
-              y1={mid}
-              y2={mid}
-              stroke={colors.listSeparator}
-              strokeWidth={0.9}
-            />
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
             {isDark && live ? (
               <Path
@@ -616,7 +608,7 @@ export function EqScope({
   );
 }
 
-// ── 2. Echo: compact 38pt reflection curve + live propagating trail ───────
+// ── 2. Echo: the reflections and their decay ──────────────────────────────
 
 const ECHO_WAVES = 5.5;
 const ECHO_SPANS = [0.5, 1, 1] as const;
@@ -625,145 +617,6 @@ function echoDecayRate(fb: number, rippleAmt: number): number {
   const norm = Math.max(0, Math.min(1, (fb - 0.22) / 0.26));
   const activeDecay = 3.2 - norm * 1.95;
   return 5.4 * (1 - rippleAmt) + activeDecay * rippleAmt;
-}
-
-function useLiveEchoTrail(
-  playing: boolean,
-  width: number,
-  height: number,
-  decayRef: React.RefObject<number>,
-  reduceMotion: boolean,
-): string {
-  const [pathD, setPathD] = useState('');
-  const historyRef = useRef<Float32Array | null>(null);
-  const gateRef = useRef(0);
-  const playingRef = useRef(playing);
-  playingRef.current = playing;
-
-  useEffect(() => {
-    if (width <= 4 || reduceMotion) {
-      setPathD('');
-      return;
-    }
-
-    const slots = 48;
-    if (!historyRef.current || historyRef.current.length !== slots) {
-      historyRef.current = new Float32Array(slots);
-    }
-    const history = historyRef.current;
-
-    let initialPeak = 0;
-    for (let i = 0; i < slots; i += 1) {
-      if (history[i] > initialPeak) initialPeak = history[i];
-    }
-    if (!playing && initialPeak < 0.003 && gateRef.current < 0.003) {
-      setPathD('');
-      return;
-    }
-
-    let headEnv = history[0] ?? 0;
-    let accum = 0;
-    let raf = 0;
-    let last = performance.now();
-
-    const loop = (now: number) => {
-      if (isAppBackgrounded()) {
-        raf = 0;
-        return;
-      }
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-
-      const isPlaying = playingRef.current;
-      gateRef.current = stepEnvelope(
-        gateRef.current,
-        isPlaying ? 1 : 0,
-        dt,
-        0.15,
-        0.16,
-      );
-
-      const sample = isPlaying ? sampleAudio() : { active: false, rms: 0 };
-      const rawLevel = sample.active
-        ? Math.min(1, Math.pow(sample.rms * 2.6, 0.8))
-        : 0;
-      headEnv = stepEnvelope(
-        headEnv,
-        rawLevel,
-        dt,
-        0.035,
-        isPlaying ? 0.14 : 0.1,
-      );
-
-      accum += dt * 46;
-      while (accum >= 1) {
-        accum -= 1;
-        for (let i = slots - 1; i > 0; i -= 1) {
-          history[i] = history[i - 1] * (isPlaying ? 1 : 0.94);
-        }
-        history[0] = headEnv;
-      }
-
-      if (!isPlaying) {
-        const damp = Math.exp(-dt / 0.14);
-        for (let i = 0; i < slots; i += 1) history[i] *= damp;
-      }
-
-      let peak = 0;
-      const decay = decayRef.current;
-      const maxRise = height * 0.8;
-      const xStart = -WAVE_OVERSCAN_X;
-      const xEnd = width + WAVE_OVERSCAN_X;
-      const span = xEnd - xStart;
-      const pts: { x: number; y: number }[] = [];
-
-      for (let i = 0; i < slots; i += 1) {
-        const u = i / (slots - 1);
-        const atten = Math.exp(-decay * 0.72 * u);
-        const val = history[i] * atten * (isPlaying ? 1 : gateRef.current);
-        if (val > peak) peak = val;
-        pts.push({
-          x: xStart + u * span,
-          y: height - val * maxRise,
-        });
-      }
-
-      if (peak > 0.003) {
-        const curve = smoothSvgPath(pts);
-        const bottom = DIVIDER_TOP_Y.toFixed(1);
-        const nextD = `${curve}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-        setPathD(prev => (prev === nextD ? prev : nextD));
-      } else {
-        setPathD(prev => (prev === '' ? prev : ''));
-        if (!isPlaying) {
-          history.fill(0);
-          gateRef.current = 0;
-          return;
-        }
-      }
-
-      raf = requestAnimationFrame(loop);
-    };
-
-    const sub = AppState.addEventListener('change', nextState => {
-      if (nextState !== 'active') {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      } else if (!raf && (playingRef.current || gateRef.current > 0.003)) {
-        last = performance.now();
-        raf = requestAnimationFrame(loop);
-      }
-    });
-
-    raf = requestAnimationFrame(loop);
-
-    return () => {
-      cancelAnimationFrame(raf);
-      sub.remove();
-    };
-  }, [playing, width, height, decayRef, reduceMotion]);
-
-  return pathD;
 }
 
 export function EchoScope({
@@ -792,24 +645,12 @@ export function EchoScope({
   const fillId = useSvgId('echo-fill');
 
   const decay = echoDecayRate(fb, rippleAmt);
-  const decayRef = useRef(decay);
-  decayRef.current = decay;
-
-  const trailD = useLiveEchoTrail(
-    playing,
-    width,
-    DIVIDER_TOP_Y,
-    decayRef,
-    reduceMotion,
-  );
 
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
   const midStopOpacity = isDark ? 0.015 : 0.01;
-  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
-  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
 
   return (
-    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+    <ScopeBox width={width}>
       {w => {
         const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
         const lineSpan = lineFloor - LINE_PAD_Y;
@@ -829,7 +670,7 @@ export function EchoScope({
         }
 
         const line = polylinePath(pts);
-        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const bottom = FILL_BOTTOM_Y.toFixed(1);
         const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
 
         return (
@@ -848,14 +689,6 @@ export function EchoScope({
                 />
               </LinearGradient>
             </Defs>
-            {trailD ? (
-              <Path
-                d={trailD}
-                fill={specFill}
-                stroke={specStroke}
-                strokeWidth={0.75}
-              />
-            ) : null}
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
             {isDark && live ? (
               <Path
@@ -920,21 +753,11 @@ export function NextRoomScope({
   );
   const fillId = useSvgId('room-fill');
 
-  const spectrumD = useLiveSpectrumPath(
-    playing,
-    width,
-    DIVIDER_TOP_Y,
-    SCOPE_HEIGHT * 0.78,
-    reduceMotion,
-  );
-
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
   const midStopOpacity = isDark ? 0.015 : 0.01;
-  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
-  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
 
   return (
-    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+    <ScopeBox width={width}>
       {w => {
         const topY =
           ROOM_TOP_STANDBY + (ROOM_TOP_LIVE - ROOM_TOP_STANDBY) * awake;
@@ -954,7 +777,7 @@ export function NextRoomScope({
           points.push({ x, y: y(responseDb(coefficients, hz)) });
         }
         const line = smoothSvgPath(points);
-        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const bottom = FILL_BOTTOM_Y.toFixed(1);
         const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
 
         return (
@@ -973,14 +796,6 @@ export function NextRoomScope({
                 />
               </LinearGradient>
             </Defs>
-            {spectrumD ? (
-              <Path
-                d={spectrumD}
-                fill={specFill}
-                stroke={specStroke}
-                strokeWidth={0.75}
-              />
-            ) : null}
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
             {isDark && live ? (
               <Path
@@ -1039,25 +854,11 @@ export function ReverbScope({
   const { areaOpacity, lineOpacity } = scopeOpacities(active, playing, live);
   const fillId = useSvgId('reverb-fill');
 
-  // The live trail fades at the room's own rate across the scope's window.
-  const decay = (6.9 * REVERB_WINDOW_S) / Math.max(0.2, decayS) / 2.4;
-  const decayRef = useRef(decay);
-  decayRef.current = decay;
-  const trailD = useLiveEchoTrail(
-    playing && active,
-    width,
-    DIVIDER_TOP_Y,
-    decayRef,
-    reduceMotion,
-  );
-
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
   const midStopOpacity = isDark ? 0.015 : 0.01;
-  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
-  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
 
   return (
-    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+    <ScopeBox width={width}>
       {w => {
         const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
         const lineSpan = lineFloor - LINE_PAD_Y;
@@ -1101,7 +902,7 @@ export function ReverbScope({
         }));
 
         const line = smoothSvgPath(pts);
-        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const bottom = FILL_BOTTOM_Y.toFixed(1);
         const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
 
         return (
@@ -1120,14 +921,6 @@ export function ReverbScope({
                 />
               </LinearGradient>
             </Defs>
-            {trailD ? (
-              <Path
-                d={trailD}
-                fill={specFill}
-                stroke={specStroke}
-                strokeWidth={0.75}
-              />
-            ) : null}
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
             {isDark && live ? (
               <Path
@@ -1190,21 +983,11 @@ export function BassBoostScope({
   ];
   const fillId = useSvgId('bass-fill');
 
-  const spectrumD = useLiveSpectrumPath(
-    playing,
-    width,
-    DIVIDER_TOP_Y,
-    SCOPE_HEIGHT * 0.78,
-    reduceMotion,
-  );
-
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
   const midStopOpacity = isDark ? 0.015 : 0.01;
-  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
-  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
 
   return (
-    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+    <ScopeBox width={width}>
       {w => {
         const lineFloor = SCOPE_HEIGHT - LINE_PAD_Y;
         const y = (db: number) =>
@@ -1222,9 +1005,8 @@ export function BassBoostScope({
           points.push({ x, y: y(responseDb(coefficients, hz)) });
         }
         const line = polylinePath(points);
-        const bottom = DIVIDER_TOP_Y.toFixed(1);
+        const bottom = FILL_BOTTOM_Y.toFixed(1);
         const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
-        const shelfX = freqX(BASS_BOOST_HZ, w);
 
         return (
           <>
@@ -1242,23 +1024,6 @@ export function BassBoostScope({
                 />
               </LinearGradient>
             </Defs>
-            {spectrumD ? (
-              <Path
-                d={spectrumD}
-                fill={specFill}
-                stroke={specStroke}
-                strokeWidth={0.75}
-              />
-            ) : null}
-            <Line
-              x1={shelfX}
-              x2={shelfX}
-              y1={-BLEED_TOP}
-              y2={DIVIDER_TOP_Y}
-              stroke={colors.listSeparator}
-              strokeWidth={0.75}
-              strokeDasharray="1.5, 2"
-            />
             <Path d={area} fill={`url(#${fillId})`} opacity={areaOpacity} />
             {isDark && live ? (
               <Path
@@ -1404,18 +1169,8 @@ export function EightDScope({
     reduceMotion,
   );
 
-  const spectrumD = useLiveSpectrumPath(
-    playing,
-    width,
-    DIVIDER_TOP_Y,
-    SCOPE_HEIGHT * 0.78,
-    reduceMotion,
-  );
-  const specFill = withAlpha(colors.onSurface, isDark ? 0.08 : 0.045);
-  const specStroke = withAlpha(colors.onSurface, isDark ? 0.17 : 0.11);
-
   return (
-    <ScopeBox width={width} separatorColor={colors.listSeparator}>
+    <ScopeBox width={width}>
       {w => {
         const mid = SCOPE_HEIGHT / 2;
         const swing = (mid - LINE_PAD_Y) * depth * posture;
@@ -1437,22 +1192,6 @@ export function EightDScope({
         const headY = yAt(w);
         return (
           <>
-            {spectrumD ? (
-              <Path
-                d={spectrumD}
-                fill={specFill}
-                stroke={specStroke}
-                strokeWidth={0.75}
-              />
-            ) : null}
-            <Line
-              x1={xStart}
-              x2={w + WAVE_OVERSCAN_X}
-              y1={mid}
-              y2={mid}
-              stroke={colors.listSeparator}
-              strokeWidth={0.9}
-            />
             {isDark && depth > 0.001 ? (
               <Path
                 d={line}

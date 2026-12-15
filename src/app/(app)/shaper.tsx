@@ -19,6 +19,7 @@ import {
   font,
   foregroundStyle,
   frame,
+  listRowSeparator,
   monospacedDigit,
   pickerStyle,
   tag,
@@ -299,13 +300,11 @@ function ShaperSheetScreen() {
       ? {
           key,
           label: t('player.shape.tiles.eq'),
-          on: eqActive,
           a11yLabel: `${t('player.eq.title')}, ${presetSummary}`,
         }
       : {
           key,
           label: t(`player.shape.tiles.${key}`),
-          on: levels[key] !== 'off',
           a11yLabel: `${effects[key].label}, ${shaperLevelLabel(t, levels[key])}`,
         },
   );
@@ -372,7 +371,15 @@ function ShaperSheetScreen() {
   const eqSliderRow = (i: number) => {
     const band = EQ_BANDS[i];
     return (
-      <HStack key={band.hz} spacing={12}>
+      // No dividers between the bands: five tracks are already five lines.
+      <HStack
+        key={band.hz}
+        spacing={12}
+        modifiers={[
+          listRowSeparator('hidden', 'bottom'),
+          ...(i > 0 ? [listRowSeparator('hidden', 'top')] : []),
+        ]}
+      >
         <SwiftUIText
           modifiers={[
             font({ textStyle: 'footnote' }),
@@ -546,8 +553,7 @@ function ShaperSheetScreen() {
 
         {/* THE INSPECTOR: the tabs, then the selected one's rows — its scope
           sharing a row with its first control, every further control a row
-          of its own so the Form draws the dividers, and what it does as the
-          section's footer. The header names it and says its value, the way
+          of its own, and what it does as the section's footer. The header names it and says its value, the way
           Playback Speed's does. Nothing here animates: a tab switch is a
           change of page, and the cross-slide it once had appears nowhere
           else in the app (Juan, 2026-12-15). */}
@@ -562,7 +568,10 @@ function ShaperSheetScreen() {
           }
         >
           <VStack
-            modifiers={[frame({ width: cellWidth, height: TILE_STRIP_HEIGHT })]}
+            modifiers={[
+              frame({ width: cellWidth, height: TILE_STRIP_HEIGHT }),
+              listRowSeparator('hidden'),
+            ]}
           >
             <RNHostView>
               <ShapeTilesIos
@@ -573,8 +582,14 @@ function ShaperSheetScreen() {
               />
             </RNHostView>
           </VStack>
-          <VStack spacing={15} alignment="leading">
-            <ScopeRowIos width={scopeWidth}>{inspectorScope}</ScopeRowIos>
+          <VStack
+            spacing={15}
+            alignment="leading"
+            modifiers={[listRowSeparator('hidden', 'top')]}
+          >
+            <ScopeRowIos width={scopeWidth} playing={playing}>
+              {inspectorScope}
+            </ScopeRowIos>
             {inspectorControl}
           </VStack>
           {selected === 'eq' ? EQ_BANDS.map((_, i) => eqSliderRow(i)) : null}
