@@ -16,7 +16,7 @@ import { prefersReducedMotion, sampleAudio } from '../analyser';
 import { autoDjState } from '../autoDj';
 import { haptics } from '../haptics';
 import { heardPosition } from '../heard';
-import { locale, t } from '../i18n';
+import { locale, t, useLocale } from '../i18n';
 import { playerState, subscribePlayer } from '../player';
 
 import { padStage, type PadStage } from './padStage';
@@ -50,6 +50,7 @@ const SLIP_S = 0.005;
 export function DjFamilyHeads({ shown }: { shown: number | null }) {
   const active = useDjHoverStore(s => s.id) ?? shown;
   const row = useRef<HTMLDivElement>(null);
+  const language = useLocale();
   // A long name steps down until it fits its column, as the app's does.
   useLayoutEffect(() => {
     const fit = () =>
@@ -62,9 +63,9 @@ export function DjFamilyHeads({ shown }: { shown: number | null }) {
     const observer = new ResizeObserver(fit);
     if (row.current) observer.observe(row.current);
     return () => observer.disconnect();
-  }, [locale]);
+  }, [language]);
   return (
-    <div ref={row} className="dj-families" aria-hidden="true">
+    <div ref={row} key={language} className="dj-families" aria-hidden="true">
       {DJ_FAMILIES.map((family, column) => (
         <span
           key={family}
@@ -228,6 +229,7 @@ export function DjPadGrid({
       kind: 'undecided' | 'lens' | 'sheet' | 'theirs';
       x: number;
       y: number;
+      ms: number;
       rest?: ReturnType<typeof setTimeout>;
       sheet?: ReturnType<typeof pullSheet>;
     };
@@ -250,7 +252,7 @@ export function DjPadGrid({
       letGo();
       if (e.touches.length > 1) return;
       const { x, y } = at(e.touches[0]);
-      held = { kind: 'undecided', x, y };
+      held = { kind: 'undecided', x, y, ms: performance.now() };
       held.rest = setTimeout(
         () => held?.kind === 'undecided' && openLens(held.x, held.y),
         scrolls ? REST_MS.scrolling : REST_MS.still,
@@ -272,8 +274,10 @@ export function DjPadGrid({
         if (along && down > 0 && (!scrolls || !scroller?.scrollTop)) {
           clearTimeout(held.rest);
           held.kind = 'sheet';
-          held.y = y;
-          held.sheet = pullSheet(el, () => latest.current.onClose());
+          held.sheet = pullSheet(el, () => latest.current.onClose(), {
+            sinceMs: held.ms,
+            already: down,
+          });
         } else if (along && scrolls) {
           clearTimeout(held.rest);
           held.kind = 'theirs';

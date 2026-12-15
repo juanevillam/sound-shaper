@@ -3,7 +3,8 @@ import { useId } from 'react';
 /**
  * iOS's SEGMENTED CONTROL: a capsule, and a thumb that slides to the choice.
  * Real radio buttons under it, so the arrow keys and a screen reader work as
- * they do on any other radio group.
+ * they do on any other radio group. The tab stop is spelled out because Safari
+ * passes over a plain control unless a Mac setting says otherwise.
  */
 export function Segmented<T extends string>({
   className,
@@ -40,6 +41,7 @@ export function Segmented<T extends string>({
           <input
             type="radio"
             className="sr"
+            tabIndex={0}
             name={name}
             checked={option === value}
             onChange={() => onChange(option)}

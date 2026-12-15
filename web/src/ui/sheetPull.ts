@@ -7,9 +7,13 @@
 const DISMISS_PX = 120;
 const DISMISS_VELOCITY = 0.6; // px per ms
 
-export const pullSheet = (inside: HTMLElement, onClose: () => void) => {
+export const pullSheet = (
+  inside: HTMLElement,
+  onClose: () => void,
+  /** When the finger landed, and how far it had gone when this was a pull. */
+  { sinceMs, already }: { sinceMs: number; already: number },
+) => {
   const sheet = inside.closest<HTMLElement>('.side');
-  const since = performance.now();
   let pulled = 0;
   const letGo = () => {
     sheet?.style.removeProperty('--pull');
@@ -22,9 +26,10 @@ export const pullSheet = (inside: HTMLElement, onClose: () => void) => {
       sheet?.style.setProperty('--pull', `${pulled}px`);
     },
     end: () => {
-      const velocity = pulled / Math.max(1, performance.now() - since);
+      const gone = pulled && pulled + already;
+      const velocity = gone / Math.max(1, performance.now() - sinceMs);
       letGo();
-      if (pulled > DISMISS_PX || (pulled > 24 && velocity > DISMISS_VELOCITY))
+      if (gone > DISMISS_PX || (gone > 24 && velocity > DISMISS_VELOCITY))
         onClose();
     },
     cancel: letGo,

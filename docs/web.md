@@ -52,7 +52,11 @@ drifts.
   a reliable background. On an iPhone the native app is the answer; the web
   is for desktops and for Android, which is how Sound Shaper reaches Android
   without the Play Store.
-- **No widgets, no haptics, no Live Activity.** Native surfaces.
+- **No widgets and no Live Activity.** Native surfaces. DJ Juan's pads vibrate
+  where the browser can (Android's; Safari cannot).
+- **The place in a song is measured, not read.** See AGENTS.md → "DJ Juan".
+- **A speed change in Safari drops about 0.2 s of sound.** The browser's own,
+  measured in WebKit 27.2; nothing here causes it or can hide it.
 - **Offline & PWA shell.** The native iOS app mirrors MP3 files to the phone's
   disk. The web app installs as a standalone PWA (`manifest.webmanifest` +
   `sw.js`), caching the app shell, hashed JS/CSS chunks, icons, and Cloudinary
@@ -160,8 +164,9 @@ Production status:
    site's full-screen Songs player as the whole window; on a phone the app's
    grid, mini player, full-screen player and Shape sheet. Signing out stops
    the sound and forgets the shape (`resetPlayer`).
-4. Shape: Equalizer, Playback Speed, Preserve Pitch, Echo, Next Room, and DJ
-   Juan (`This Sound` and `All Sounds` modes with live Shape sheet auto-scroll).
+4. Shape: the app's inspector (Style, speed and pitch, Equalizer, Echo, Reverb,
+   Bass Boost, 8D Audio, Next Room) and DJ Juan's own sheet over it. Rebuilt
+   to match iOS 2026-12-15.
 5. Clips, uploads, and Edit Sound (tags, artwork): list, play to the end and
    park, Repeat (all four modes, via the app's `clipQueue`), delete, and the
    app's clip editor (zoomed waveform under a fixed playhead, ruler, overview

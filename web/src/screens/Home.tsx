@@ -431,7 +431,11 @@ export function Home({ user }: { user: User }) {
           title: t('player.shape.title'),
           body: (
             <ShapeForm
-              covered={!isDesk && liveModals.length > 0}
+              covered={
+                // Nothing under DJ Juan's sheet, or a phone's, needs drawing.
+                liveTools[liveTools.length - 1]?.entry !== entry ||
+                (!isDesk && liveModals.length > 0)
+              }
               onDj={() => pushTool({ kind: 'dj' })}
             />
           ),

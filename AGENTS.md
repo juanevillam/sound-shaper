@@ -1137,7 +1137,7 @@ FIXTURES and none are to be added.
 
 Juan asked for the edits people know from short videos — slowed, ultra slowed,
 sped up, bass boosted, reverb — as one pick each, instead of setting several
-controls by hand. **Built on iOS first; the web comes after it works there.**
+controls by hand. **On iOS and the web** (the web since 2026-12-15).
 
 **A STYLE IS THE SPEED EDIT, AND THE ADD-ONS STACK ON IT** (Juan, the same
 day: "make them stack"). The names people use are a speed edit plus add-ons —
@@ -1213,7 +1213,9 @@ the EQ as its own `shaper-eq` sheet (deleted with `ShapeFormIos.tsx`).
 A Style is only a recipe for two controls the sheet already shows (speed and
 Preserve Pitch, which every recipe turns off: the lowered voice of "slowed" is
 the pitch moving with the speed). The recipes are `lib/styles.ts`, with unit
-tests. Moving either by hand turns the row to Custom, the Presets row's idiom
+tests. **The tempo lean never carries an edit across 1×** (2026-12-15): Slowed
+is 0.95 at most and Sped Up 1.05 at least. Before that, Slowed at Low played a
+song at 91 BPM or under at 1× or faster, and at Medium did nothing at 77. Moving either by hand turns the row to Custom, the Presets row's idiom
 for a curve dragged off its preset; moving an add-on never does. Original puts
 the speed and pitch back and leaves every add-on and the EQ alone.
 
@@ -1282,6 +1284,33 @@ Turned down, so nobody rebuilds them: a pulse on every beat, a colour aurora,
 dots or drifting light behind the pads, one ring every eight bars, a glow
 resting round the playing pad, a monospaced font, "Next: Drop in 4 bars",
 Shuffle and Stop under the grid, edge-to-edge dividers, and 77 sets.
+
+**WHAT BOTH PLATFORMS DRAW IS SHARED, AND HAS NO PLATFORM IN IT** (2026-12-15):
+the scopes' curves, poses and fades (`lib/shapeScopes.ts`), the pads and their
+lens (`lib/autoDj/pads.ts`), and the show, run included (`lib/autoDj/show.ts`).
+iOS and the web each only stroke and move what those say. Change a number
+there, never in a component.
+
+**ON THE WEB** (`web/src/ui/{ShapePanel,DjForm,DjPadGrid}.tsx`) the screens are
+these, and three things are its own:
+
+- **`currentTime` IS NOT TRUSTED** (`web/src/heard.ts`). Measured: Chromium
+  lands a seek in an MP3 20 to 600 ms from where it says; Safari adds up to a
+  third of a second of error at every speed change. So the page matches what
+  comes out of the element against the song's own file (`songMatch.ts`, never
+  wrong over 1,320 places in Juan's 33 songs) and the lights AND the director
+  follow that. Until it is sure, the grid is dark. None of the iOS delays
+  above apply there: a limiter costs 3 ms, not 64. Lights land within 10 ms of
+  the beat at the median, in both engines.
+- **The mouse hovers and clicks**, and gives the grid back to the lights after
+  a pick or 1.8 s still. The pads are one tab stop; the arrows move over them.
+- **Songs are analysed with the iPhone's 51 ms lead-in** (`LEAD_IN`,
+  `web/src/autoDj.ts`): without it, one song in four read another tempo or
+  another first bar than in the app.
+
+**SAFARI FREEZES ON A SPEED CHANGE WITHIN A SECOND OF A SEEK**, still saying it
+plays, which is exactly how he starts. `keepGoing` in `web/src/player.ts` starts
+it again; set the pitch before the speed.
 
 **ONE CONVOLVER CARRIES ECHO AND REVERB, BECAUSE NOTHING CAN FAN OUT.**
 react-native-audio-api 0.13.2 cannot send one node to two consumers, so a

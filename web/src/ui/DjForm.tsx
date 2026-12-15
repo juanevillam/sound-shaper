@@ -69,11 +69,11 @@ export const DjActions = () => {
   const on = useAutoDj(s => s.on);
   return (
     <span className="glass-pill">
-      <button type="button" disabled={!on} onClick={stopAutoDj}>
+      <button type="button" tabIndex={0} disabled={!on} onClick={stopAutoDj}>
         <StopGlyph />
         <span className="sr">{t('player.dj.stop')}</span>
       </button>
-      <button type="button" onClick={onShuffle}>
+      <button type="button" tabIndex={0} onClick={onShuffle}>
         <ShuffleGlyph />
         <span className="sr">{t('player.dj.shuffle')}</span>
       </button>

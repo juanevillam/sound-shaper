@@ -36,7 +36,7 @@ import {
 
 import { prefersReducedMotion } from '../analyser';
 import { byHand, ownedByStyle, useAutoDj } from '../autoDj';
-import { locale, t } from '../i18n';
+import { locale, t, useLocale } from '../i18n';
 import {
   applyStyle,
   playerState,
@@ -157,6 +157,7 @@ function Tabs({
   const thumb = useRef<HTMLSpanElement>(null);
   const [edges, setEdges] = useState('');
   const placed = useRef(false);
+  const language = useLocale();
 
   const readEdges = () => {
     const el = scroller.current;
@@ -166,7 +167,7 @@ function Tabs({
     setEdges(`${left ? ' fades-left' : ''}${right ? ' fades-right' : ''}`);
   };
 
-  const place = (smooth: boolean) => {
+  const place = useRef((smooth: boolean) => {
     const el = scroller.current;
     const tab = el?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!el || !tab || !thumb.current) return;
@@ -178,20 +179,20 @@ function Tabs({
       behavior: smooth ? 'smooth' : 'instant',
     });
     readEdges();
-  };
+  }).current;
 
   // The first placement lands; every later one slides.
   useLayoutEffect(() => {
     place(placed.current && !prefersReducedMotion());
     placed.current = true;
-  }, [selected, locale]);
+  }, [language, place, selected]);
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const observer = new ResizeObserver(() => place(false));
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [place]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const now = INSPECTOR_KEYS.indexOf(selected);
@@ -305,6 +306,7 @@ const Slider = ({
   <input
     type="range"
     className="slider"
+    tabIndex={0}
     min={min}
     max={max}
     step={step}
@@ -455,7 +457,12 @@ export function ShapeForm({
       </div>
 
       <div className="card">
-        <button type="button" className="cell link-row" onClick={onDj}>
+        <button
+          type="button"
+          tabIndex={0}
+          className="cell link-row"
+          onClick={onDj}
+        >
           <span className="cell-name">{t('player.autoDj')}</span>
           {djSetId !== null && (
             <span className="cell-value">{djSet(djSetId).name}</span>
@@ -490,6 +497,7 @@ export function ShapeForm({
               type="checkbox"
               role="switch"
               className="switch"
+              tabIndex={0}
               checked={keepPitch}
               onChange={e =>
                 byHand(ownedByStyle(setKeepPitch))(e.target.checked)
