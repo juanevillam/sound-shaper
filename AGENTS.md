@@ -1300,8 +1300,9 @@ these, and three things are its own:
   comes out of the element against the song's own file (`songMatch.ts`, never
   wrong over 1,320 places in Juan's 33 songs) and the lights AND the director
   follow that. Until it is sure, the grid is dark. None of the iOS delays
-  above apply there: a limiter costs 3 ms, not 64. Lights land within 10 ms of
-  the beat at the median, in both engines.
+  above apply there: a limiter costs 3 ms, not 64. Lights land on the beat to
+  about one screen frame: medians 1 to 22 ms, in headless Chromium and
+  Playwright's WebKit 27.2. Not yet checked in Safari itself or on a phone.
 - **The mouse hovers and clicks**, and gives the grid back to the lights after
   a pick or 1.8 s still. The pads are one tab stop; the arrows move over them.
 - **Songs are analysed with the iPhone's 51 ms lead-in** (`LEAD_IN`,
