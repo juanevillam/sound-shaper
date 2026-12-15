@@ -178,6 +178,11 @@ type ShaperState = {
    * the Shape sheet's own handlers, never by the engine or the Auto DJ.
    */
   leaveStyle: () => void;
+  /**
+   * The Equalizer and the five effects off, all at once. The speed, the pitch
+   * switch and the Style stay: Original is what puts those back.
+   */
+  clearEffects: () => void;
   /** Back to flat — sign-out and account wipe. See `reset` below. */
   reset: () => void;
 };
@@ -288,6 +293,22 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
     audioEngine.apply(gains);
   },
 
+  clearEffects: () => {
+    const gains = flat();
+    set({
+      gains,
+      activePreset: 'flat',
+      nextRoom: 'off',
+      echo: 'off',
+      reverb: 'off',
+      bass: 'off',
+      eightD: 'off',
+    });
+    // Every level passed: `apply` leaves alone what it is not given.
+    audioEngine.apply(gains, 'off', 'off', 'off', 'off');
+    audioEngine.setEightD('off');
+  },
+
   /**
    * THE CURVE IS USER-SCOPED, AND FORGETTING THAT HANDED SOMEONE ELSE'S
    * TROPHY OUT.
@@ -314,24 +335,11 @@ export const useShaperStore = create<ShaperState>()((set, get) => ({
    * turned out to mean "missing a call site" rather than "dead".
    */
   reset: () => {
-    const gains = flat();
+    get().clearEffects();
     set({
-      gains,
-      activePreset: 'flat',
-      nextRoom: 'off',
-      echo: 'off',
-      reverb: 'off',
-      bass: 'off',
-      eightD: 'off',
       style: null,
       styleIntensity: DEFAULT_STYLE_INTENSITY,
       styleBpm: null,
     });
-    // `nextRoom` is passed EXPLICITLY, because `apply` leaves it alone when
-    // omitted (a preset must not walk you out of the room). Reset is the one
-    // caller that means both — it is the same user-scoping argument the curve
-    // makes below, and the engine holds its own copy of this too.
-    audioEngine.apply(gains, 'off', 'off', 'off', 'off');
-    audioEngine.setEightD('off');
   },
 }));

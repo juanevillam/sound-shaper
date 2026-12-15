@@ -1171,7 +1171,10 @@ control, and the sheet is four cards (the EQ's is the one tall enough to scroll)
   the thumb stands round the fill, so the selected tab shows both. The EQ has no
   levels, so `eqLevel` reads its furthest band. Turned down before it: a dot,
   which only said "something", and a sentence under the card ("Also on: Reverb
-  Medium"), which had to be read. Grey fills looked like the thumb. Square
+  Medium"), which had to be read. Grey fills looked like the thumb. With two or more on,
+  **Turn Off All Effects** stands under the card, last on the sheet, centred like
+  Delete Sound and in the accent: red is for what is gone for good. It leaves the
+  speed, the pitch and the Style, which are Original's to put back. Square
   tiles (a name over its value) came first and he could not tell what they
   were; drawn gauges before them read as decoration. Every label is full ink —
   muting the effects that are off read as disabled tabs. RN rather than a

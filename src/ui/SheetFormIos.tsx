@@ -348,25 +348,27 @@ export function actionButtonModifiersIos({
   ];
 }
 
-type SheetFormDestructiveProps = {
+type SheetFormActionProps = {
   label: string;
   onPress: () => void;
   disabled?: boolean;
 };
 
 /**
- * The destructive row: a centred red label filling the section. No `style` and
- * no frame — it is full width because the `Section` row makes it so, which is
- * the Contacts / Calendar "Delete Contact" pattern.
+ * A button alone in its card: a centred label filling the section. No `style`
+ * and no frame — it is full width because the `Section` row makes it so, which
+ * is the Contacts / Calendar "Delete Contact" pattern. It takes the Form's
+ * tint; red is for what is gone for good (`SheetFormDestructiveIos`).
  */
-export function SheetFormDestructiveIos({
+export function SheetFormActionIos({
   label,
   onPress,
   disabled = false,
-}: SheetFormDestructiveProps) {
+  role,
+}: SheetFormActionProps & { role?: 'destructive' }) {
   return (
     <Button
-      role="destructive"
+      role={role}
       onPress={onPress}
       modifiers={disabled ? [disabledModifier(true)] : []}
     >
@@ -377,6 +379,11 @@ export function SheetFormDestructiveIos({
       </HStack>
     </Button>
   );
+}
+
+/** The same row for deleting: red, and always behind a confirmation. */
+export function SheetFormDestructiveIos(props: SheetFormActionProps) {
+  return <SheetFormActionIos {...props} role="destructive" />;
 }
 
 /**

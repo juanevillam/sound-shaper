@@ -95,7 +95,12 @@ import {
   styleLabel,
   useShaperStore,
 } from '@/store/shaper';
-import { FormDisclosureRowIos, SheetFormBodyIos, useSheetLanded } from '@/ui';
+import {
+  FormDisclosureRowIos,
+  SheetFormActionIos,
+  SheetFormBodyIos,
+  useSheetLanded,
+} from '@/ui';
 
 // iOS-only route: every sound-shaping control on one sheet (Juan,
 // 2026-12-14). Only the Equalizer's rows are tall enough to scroll it.
@@ -196,6 +201,7 @@ function ShaperSheetScreen() {
   const setBass = useShaperStore(s => s.setBass);
   const setEightD = useShaperStore(s => s.setEightD);
   const setNextRoom = useShaperStore(s => s.setNextRoom);
+  const clearEffects = useShaperStore(s => s.clearEffects);
   const liveStyle = useShaperStore(s => s.style);
   const style = own ? own.style : liveStyle;
   const styleIntensity = useShaperStore(s => s.styleIntensity);
@@ -599,6 +605,19 @@ function ShaperSheetScreen() {
           </VStack>
           {selected === 'eq' ? EQ_BANDS.map((_, i) => eqSliderRow(i)) : null}
         </Section>
+
+        {/* ALL OFF, once there are two to turn off (Juan, 2026-12-15): one is
+          already a tap away on its own tab. Last on the sheet, so nothing
+          moves when it comes and goes. The speed and the Style stay, because
+          Original is what puts those back. */}
+        {tiles.filter(tile => tile.level !== 'off').length > 1 ? (
+          <Section>
+            <SheetFormActionIos
+              label={t('player.shape.allOff')}
+              onPress={byHand(clearEffects)}
+            />
+          </Section>
+        ) : null}
       </SheetFormBodyIos>
     </SheetScreen>
   );

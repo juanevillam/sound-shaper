@@ -138,6 +138,7 @@ export const translations = {
         none: 'None',
         pitchOff: 'Pitch Off',
         presets: 'Presets',
+        allOff: 'Turn Off All Effects',
         // Under the inspector: what is on besides the tab being looked at.
         alsoOn: 'Also on: {items}.',
         alsoOnItem: '{name} {value}',
@@ -559,6 +560,7 @@ export const translations = {
         none: 'Ninguno',
         pitchOff: 'Tono libre',
         presets: 'Ajustes preestablecidos',
+        allOff: 'Desactivar todos los efectos',
         alsoOn: 'También con: {items}.',
         alsoOnItem: '{name} ({value})',
         alsoOnSeparator: ', ',
@@ -930,6 +932,7 @@ export const translations = {
         none: '无',
         pitchOff: '不保持音高',
         presets: '预置',
+        allOff: '关闭所有效果',
         alsoOn: '同时开启：{items}。',
         alsoOnItem: '{name}（{value}）',
         alsoOnSeparator: '、',
