@@ -200,18 +200,24 @@ function useEditWake(signature: string, holdMs = 650): boolean {
 const useSvgId = (prefix: string) =>
   `${prefix}-${useId().replace(/[^\w-]/g, '')}`;
 
+/**
+ * A signed dB value, "+9 dB" / "−3 dB" / "0 dB". The sign is written here,
+ * not by `signDisplay`: Hermes' `Intl` ignores that option, so a boost
+ * rendered as a bare "9 dB" on device.
+ */
 export const formatSignedDb = (
   value: number,
   locale = 'en',
   digits = 1,
-): string =>
-  `${new Intl.NumberFormat(locale, {
+): string => {
+  const shown = Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value;
+  const magnitude = new Intl.NumberFormat(locale, {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
-    signDisplay: 'exceptZero',
-  })
-    .format(Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value)
-    .replace('-', '\u2212')} dB`;
+  }).format(Math.abs(shown));
+  const sign = shown > 0 ? '+' : shown < 0 ? '\u2212' : '';
+  return `${sign}${magnitude} dB`;
+};
 
 // ── Shared DSP & curve helpers ────────────────────────────────────────────
 
@@ -615,26 +621,6 @@ export function EqScope({
               strokeLinejoin="round"
               opacity={lineOpacity}
             />
-            {EQ_BANDS.map((band, i) => {
-              const bandActive = gains[i] !== 0;
-              const nodeOpacity = bandActive
-                ? live
-                  ? 1
-                  : 0.85
-                : playing
-                  ? 0.9
-                  : 0.65;
-              return (
-                <Circle
-                  key={band.hz}
-                  cx={freqX(band.hz, w)}
-                  cy={y(responseDb(coefficients, band.hz))}
-                  r={NODE_R}
-                  fill={bandActive ? colors.onSurface : colors.onSurfaceMuted}
-                  opacity={nodeOpacity}
-                />
-              );
-            })}
           </>
         );
       }}
@@ -915,7 +901,12 @@ export function EchoScope({
 
 const ROOM_TOP_LIVE = LINE_PAD_Y + 0.5;
 const ROOM_TOP_STANDBY = LINE_PAD_Y + 2;
-const ROOM_FLOOR_DB = -38;
+/**
+ * BELOW THE DEEPEST WALL, so the curve never reaches it. High is three
+ * -14 dB shelves (-42 dB at the top); a -38 floor clipped it flat there and
+ * left a hard corner where the clip began (Juan, 2026-12-15).
+ */
+const ROOM_FLOOR_DB = -48;
 const ROOM_SPANS = [14, 1] as const;
 
 export function NextRoomScope({
@@ -980,7 +971,7 @@ export function NextRoomScope({
           const hz = hzAtX(x, w);
           points.push({ x, y: y(responseDb(coefficients, hz)) });
         }
-        const line = polylinePath(points);
+        const line = smoothSvgPath(points);
         const bottom = DIVIDER_TOP_Y.toFixed(1);
         const area = `${line}L${xEnd.toFixed(1)} ${bottom}L${xStart.toFixed(1)} ${bottom}Z`;
 
@@ -1041,6 +1032,8 @@ export function NextRoomScope({
 const REVERB_SPANS = [4, 1, 1] as const;
 /** The scope's time axis: a little longer than the biggest room. */
 const REVERB_WINDOW_S = 3.6;
+/** The share of the scope before the sound arrives — the dry lead-in. */
+const REVERB_LEAD = 0.07;
 
 export function ReverbScope({
   level,
@@ -1100,15 +1093,25 @@ export function ReverbScope({
         // straight ramp ending in a hard corner on the floor beside a 1px dry
         // spike pinned to the edge: the one scope that read as broken. Echo
         // draws the same kind of curve, and this sits under it.
+        //
+        // A FLAT LEAD-IN, THEN THE SWELL: the envelope starts REVERB_LEAD of
+        // the way in, so the whole rise and its peak sit inside the card.
+        // Starting at x = 0 put both in the first ~20pt, at the card's
+        // rounded edge, and the bump read as cut off (Juan, 2026-12-15).
         const maxRise = lineSpan * (0.5 + 0.5 * wetAmt) * posture;
-        const swellS = 0.09;
+        const swellS = 0.12;
+        const leadX = w * REVERB_LEAD;
         const raw: number[] = [];
         let peak = 0;
         for (let p = 0; p <= count; p += 1) {
           const x = xStart + (p / count) * (xEnd - xStart);
-          const t = (Math.max(0, x) / Math.max(1, w)) * REVERB_WINDOW_S;
+          const t =
+            (Math.max(0, x - leadX) / Math.max(1, w - leadX)) * REVERB_WINDOW_S;
+          // The swell is SQUARED in time so it leaves the lead-in at zero
+          // slope — a plain exponential rise starts at full slope and drew a
+          // corner where the flat line meets it.
           const env =
-            (1 - Math.exp(-t / swellS)) *
+            (1 - Math.exp(-((t / swellS) ** 2))) *
             Math.exp((-6.9 * t) / Math.max(0.2, decayS));
           raw.push(env);
           if (env > peak) peak = env;
@@ -1319,45 +1322,69 @@ const styles = StyleSheet.create({
 
 /** Seconds of history across the scope — High shows ~2.4 laps, Low one. */
 const ORBIT_WINDOW_S = 12;
-const ORBIT_SPANS = [1, 1] as const;
+const ORBIT_SPANS = [1, 1, 0.2, 1] as const;
+/** How fast the drawn phase is pulled onto the engine's, per second. */
+const ORBIT_LOCK_RATE = 2.5;
 
-/** One lap's period for a level — Off draws Medium's, flattened to nothing. */
-const orbitHzFor = (level: EffectLevel): number =>
-  1 / EIGHT_D_LEVELS[level === 'off' ? 'medium' : level].periodSeconds;
+/** One lap's rate for a level. */
+const orbitHzFor = (level: Exclude<EffectLevel, 'off'>): number =>
+  1 / EIGHT_D_LEVELS[level].periodSeconds;
+
+const wrapAngle = (a: number): number =>
+  a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 /**
- * The live phase, read from the engine every frame while 8D plays — so the
- * trace scrolls exactly with what is heard — and held where it stopped
- * otherwise.
+ * THE DRAWN PHASE IS ITS OWN CLOCK, LOCKED TO THE ENGINE'S (Juan,
+ * 2026-12-15: off → Low "flickers and re-renders"). It used to BE the
+ * engine's phase, and that jumps: the engine rebuilds the oscillator at 0
+ * every time 8D turns on, and Off froze it mid-lap. Now the trace advances
+ * at the glided rate every frame, and is pulled toward the engine's phase
+ * by the wrapped difference — continuous through every level change, and
+ * still on what is heard within a second. Held where it stopped otherwise.
  */
-function useOrbitPhase(run: boolean, reduceMotion: boolean): number {
-  const [phase, setPhase] = useState(
-    () => audioEngine.orbitState()?.phase ?? 0,
-  );
+function useOrbitPhase(
+  run: boolean,
+  hzRef: { current: number },
+  reduceMotion: boolean,
+): number {
+  const phaseRef = useRef(audioEngine.orbitState()?.phase ?? 0);
+  const [phase, setPhase] = useState(phaseRef.current);
   useEffect(() => {
     if (!run || reduceMotion) return;
     let raf = 0;
-    const loop = () => {
+    let last = performance.now();
+    const loop = (now: number) => {
       if (isAppBackgrounded()) {
         raf = 0;
         return;
       }
+      const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+      last = now;
+      let next = phaseRef.current + 2 * Math.PI * hzRef.current * dt;
       const state = audioEngine.orbitState();
-      if (state) setPhase(state.phase);
+      if (state) {
+        next +=
+          wrapAngle(state.phase - next) * Math.min(1, ORBIT_LOCK_RATE * dt);
+      }
+      phaseRef.current = next;
+      setPhase(next);
       raf = requestAnimationFrame(loop);
     };
-    const sub = AppState.addEventListener('change', next => {
-      if (next !== 'active') {
+    const sub = AppState.addEventListener('change', state => {
+      if (state !== 'active') {
         cancelAnimationFrame(raf);
         raf = 0;
-      } else if (!raf) raf = requestAnimationFrame(loop);
+      } else if (!raf) {
+        last = performance.now();
+        raf = requestAnimationFrame(loop);
+      }
     });
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
       sub.remove();
     };
-  }, [run, reduceMotion]);
+  }, [run, reduceMotion, hzRef]);
   return phase;
 }
 
@@ -1375,17 +1402,30 @@ export function EightDScope({
   const reduceMotion = useReducedMotion();
   const active = level !== 'off';
   const editAwake = useEditWake(level);
+  // Off keeps the last level's lap, so turning it off only flattens the
+  // trace — nothing about its rhythm changes on the way down.
+  const lastLevel = useRef<Exclude<EffectLevel, 'off'>>('medium');
+  if (level !== 'off') lastLevel.current = level;
   const targetDepth = active ? EIGHT_D_LEVELS[level].depth : 0;
-  const { values, moving } = useGlide(
-    [targetDepth, playing || editAwake ? 1 : 0.85],
+  const { values } = useGlide(
+    [
+      targetDepth,
+      playing || editAwake ? 1 : 0.85,
+      orbitHzFor(lastLevel.current),
+      // The ink, glided too, so Off fades rather than stepping.
+      active ? (playing || editAwake ? 1 : 0.68) : playing ? 0.72 : 0.36,
+    ],
     ORBIT_SPANS,
     reduceMotion,
   );
-  const [depth, posture] = values;
-  const live = active && (playing || moving || editAwake);
-  const { lineOpacity } = scopeOpacities(active, playing, live);
-  const phase = useOrbitPhase(active && playing, reduceMotion);
-  const hz = orbitHzFor(level);
+  const [depth, posture, hz, lineOpacity] = values;
+  const hzRef = useRef(hz);
+  hzRef.current = hz;
+  const phase = useOrbitPhase(
+    playing && (active || depth > 0.001),
+    hzRef,
+    reduceMotion,
+  );
 
   const spectrumD = useLiveSpectrumPath(
     playing,
@@ -1436,7 +1476,7 @@ export function EightDScope({
               stroke={colors.listSeparator}
               strokeWidth={0.9}
             />
-            {isDark && live ? (
+            {isDark && depth > 0.001 ? (
               <Path
                 d={line}
                 fill="none"
@@ -1444,7 +1484,7 @@ export function EightDScope({
                 strokeWidth={3.6}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                opacity={0.22}
+                opacity={0.22 * Math.min(1, depth / 0.6)}
               />
             ) : null}
             <Path
@@ -1460,7 +1500,7 @@ export function EightDScope({
               cx={w}
               cy={headY}
               r={NODE_R + 0.75}
-              fill={active ? colors.onSurface : colors.onSurfaceMuted}
+              fill={colors.onSurface}
               opacity={lineOpacity}
             />
           </>
