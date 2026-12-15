@@ -178,3 +178,24 @@ export const MoreGlyph = () => (
     <circle cx="18.5" cy="12" r="1.75" fill="currentColor" />
   </svg>
 );
+
+/** SF Symbols' `shuffle`, as DJ Juan's button draws it on iOS. */
+export const ShuffleGlyph = () => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M2 7h3.2c1.5 0 2.9.8 3.7 2l3.7 6c.8 1.2 2.2 2 3.7 2H21M18 4l3 3-3 3M18 14l3 3-3 3M2 17h3.2c1.5 0 2.9-.8 3.7-2M12.6 9c.8-1.2 2.2-2 3.7-2H21" />
+  </svg>
+);
+
+export const StopGlyph = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <rect x="4" y="4" width="16" height="16" rx="2.5" />
+  </svg>
+);

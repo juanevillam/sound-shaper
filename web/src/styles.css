@@ -3519,7 +3519,191 @@ button {
   }
 }
 
-/* ── Dev State Lab HUD ── */
+/* ── DJ Juan: 70 pads, one per set (the app's DjPadGrid) ── */
+
+/* The pads take whatever height is left; on a short window they keep a size
+   worth pressing and the sheet scrolls. */
+.form:has(> .dj) {
+  grid-auto-rows: minmax(max-content, 1fr);
+  align-content: stretch;
+}
+
+.dj {
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1rem;
+}
+
+.dj-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.dj-number {
+  font-family: var(--mono);
+  font-size: 2.75rem;
+  line-height: 3rem;
+}
+
+.dj-number.is-idle {
+  color: var(--muted);
+}
+
+.dj-name,
+.dj-tempo {
+  display: grid;
+}
+
+.dj-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dj-name > *,
+.dj-readout p {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dj-name strong,
+.dj-tempo strong {
+  font-size: 1.25rem;
+  line-height: 1.5625rem;
+}
+
+.dj-name strong {
+  font-weight: 600;
+}
+
+.dj-tempo {
+  font-family: var(--mono);
+  text-align: end;
+}
+
+.dj-tempo strong {
+  font-weight: 400;
+}
+
+.dj-name span,
+.dj-tempo span,
+.dj-readout p {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+.dj-readout p {
+  margin: 0.375rem 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dj-board {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 0.375rem;
+}
+
+.dj-families {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  line-height: 0.875rem;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dj-pads {
+  position: relative;
+  display: grid;
+}
+
+.dj-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: repeat(11, minmax(2rem, 1fr));
+  gap: 0.25rem;
+}
+
+.dj-pad,
+.dj-rings i {
+  border-radius: calc(0.5rem * var(--corner-scale));
+  corner-shape: var(--corner-curve);
+}
+
+.dj-pad {
+  padding: 0;
+  border: 1px solid transparent;
+  background: rgb(var(--fg) / calc(0.05 + 0.12 * var(--heat)));
+  color: rgb(var(--fg) / 0.72);
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  transition: transform var(--dur-micro) var(--ease);
+}
+
+.dj-pad:active {
+  transform: scale(0.96);
+}
+
+.dj-pad.is-next {
+  border-color: var(--muted);
+}
+
+.dj-pad.is-on {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+@media (hover: hover) {
+  .dj-pad:not(.is-on):hover {
+    border-color: rgb(var(--fg) / 0.3);
+  }
+}
+
+.dj-rings,
+.dj-rings > .dj-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dj-rings > .dj-grid {
+  opacity: 0;
+  will-change: opacity;
+}
+
+.dj-rings i {
+  background: rgb(var(--fg) / 0.3);
+}
+
+.dj-deck,
+.dj-buttons {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.dj-buttons {
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.dj-buttons .pill {
+  height: 3rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.dj-deck .segmented button {
+  height: 2.5rem;
+}
+
+/* ── Segmented control ── */
 
 .segmented {
   display: grid;
@@ -3557,6 +3741,8 @@ button {
   color: var(--ink);
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.22);
 }
+
+/* ── Dev State Lab HUD ── */
 
 .state-lab-shell {
   position: fixed;

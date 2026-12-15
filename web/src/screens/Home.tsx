@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { flushSync } from 'react-dom';
 
-import { useAutoDjDirector } from '../autoDj';
+import { autoDjState, useAutoDjDirector } from '../autoDj';
 import type { Clip } from '../clips';
 import { UI_STATE_LAB, useUiStateLab, type LabScreen } from '../dev/uiStateLab';
 import { UiStateLabBar } from '../dev/UiStateLabBar';
@@ -13,10 +13,10 @@ import { resetPlayer, usePlayer } from '../player';
 import { leadPosition } from '../sounds';
 import { useTrophySystem } from '../trophies';
 import { AccountForm } from '../ui/AccountForm';
-import { AutoDjSettingsForm } from '../ui/AutoDjSettingsForm';
 import { PlayerBackdrop } from '../ui/Backdrop';
 import { ClipEditor, commitClipEditor } from '../ui/ClipEditor';
 import { ClipsForm } from '../ui/ClipsForm';
+import { DjForm } from '../ui/DjForm';
 import {
   CheckGlyph,
   CloseGlyph,
@@ -148,11 +148,11 @@ const useLargeTitle = (active: boolean) => {
  *   Edit / New Sound never collapses or closes the third column.
  */
 type ToolEntry =
-  | { kind: 'shape' | 'clips' }
+  | { kind: 'shape' | 'dj' | 'clips' }
   | { kind: 'clip'; clip: Clip | null };
 
 type ModalEntry =
-  | { kind: 'settings' | 'account' | 'trophies' | 'autoDj' }
+  | { kind: 'settings' | 'account' | 'trophies' }
   /** The playing sound's editor, or — from a held tile — that sound's. */
   | { kind: 'edit'; sound?: Sound }
   | { kind: 'new'; picked: PickedSound };
@@ -171,6 +171,12 @@ type Layer<T extends Entry> = {
 const LEAVE_MS = 240;
 
 let nextLayer = 0;
+
+/**
+ * Every way into Shape opens DJ Juan while he mixes, as the app's
+ * `lib/shapeRoute.ts` does: the controls are his until he is stopped.
+ */
+const shapeKind = () => (autoDjState().on ? 'dj' : 'shape');
 
 /**
  * THE SIGNED-IN APP. On a desk, the library, the sound that is playing, and a
@@ -288,13 +294,21 @@ export function Home({ user }: { user: User }) {
   };
 
   const openTool = (kind: 'shape' | 'clips') => {
-    if (liveTools.length === 1 && toolBase === kind) {
+    const open = toolBase === 'dj' ? 'shape' : toolBase;
+    if (liveTools.length === 1 && open === kind) {
       closeTools();
       return;
     }
     const wasOpen = liveTools.length > 0;
     if (wasOpen) leaveIn(setToolLayers, () => false);
-    pushTool({ kind }, wasOpen);
+    pushTool({ kind: kind === 'shape' ? shapeKind() : kind }, wasOpen);
+  };
+
+  /** DJ Juan takes the place of the Shape sheet he was opened from. */
+  const openDj = () => {
+    const front = liveTools[liveTools.length - 1];
+    if (front) leaveIn(setToolLayers, layer => layer.id !== front.id);
+    pushTool({ kind: 'dj' }, liveTools.length === 1);
   };
 
   const pushModal = (entry: ModalEntry) =>
@@ -419,22 +433,23 @@ export function Home({ user }: { user: User }) {
               user={user}
               onChanged={() => setProfileTick(n => n + 1)}
               onTrophies={() => pushModal({ kind: 'trophies' })}
-              onAutoDj={() => pushModal({ kind: 'autoDj' })}
             />
           ),
-        };
-      case 'autoDj':
-        return {
-          title: t('settings.autoDj.title'),
-          body: <AutoDjSettingsForm />,
         };
       case 'trophies':
         return { title: t('trophies.title'), body: <TrophiesForm /> };
       case 'shape':
         return {
           title: t('player.shape.title'),
-          body: <ShapeForm covered={!isDesk && liveModals.length > 0} />,
+          body: (
+            <ShapeForm
+              covered={!isDesk && liveModals.length > 0}
+              onDj={openDj}
+            />
+          ),
         };
+      case 'dj':
+        return { title: t('player.autoDj'), body: <DjForm /> };
       case 'clips':
         // The app's Clips bar: close on the left, and on the right one capsule
         // holding Shape and + (HeaderGlyphGroupIos).
@@ -443,7 +458,10 @@ export function Home({ user }: { user: User }) {
           action: close,
           trailing: (
             <span className="glass-pill">
-              <button type="button" onClick={() => pushTool({ kind: 'shape' })}>
+              <button
+                type="button"
+                onClick={() => pushTool({ kind: shapeKind() })}
+              >
                 <ShapeGlyph />
                 <span className="sr">{t('player.shape.title')}</span>
               </button>
@@ -465,7 +483,10 @@ export function Home({ user }: { user: User }) {
           // One capsule holding Shape and ✓ — the app's HeaderGlyphGroupIos.
           trailing: (
             <span className="glass-pill">
-              <button type="button" onClick={() => pushTool({ kind: 'shape' })}>
+              <button
+                type="button"
+                onClick={() => pushTool({ kind: shapeKind() })}
+              >
                 <ShapeGlyph />
                 <span className="sr">{t('player.shape.title')}</span>
               </button>
@@ -653,7 +674,11 @@ export function Home({ user }: { user: User }) {
               next === 'edit' ? openModal({ kind: 'edit' }) : openTool(next)
             }
             panel={
-              toolBase === 'shape' || toolBase === 'clips' ? toolBase : null
+              toolBase === 'dj'
+                ? 'shape'
+                : toolBase === 'shape' || toolBase === 'clips'
+                  ? toolBase
+                  : null
             }
             editing={editingCurrent}
             active={

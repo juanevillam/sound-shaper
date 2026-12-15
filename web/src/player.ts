@@ -39,6 +39,10 @@ export type PlayerState = {
   gains: number[];
   echo: EffectLevel;
   nextRoom: EffectLevel;
+  /** These three have no control here yet: only DJ Juan moves them. */
+  reverb: EffectLevel;
+  bass: EffectLevel;
+  eightD: EffectLevel;
   /** The clip that is sounding, or parked on: its end stops or repeats. */
   activeClip: (ClipRange & { soundId: string; once?: boolean }) | null;
   repeat: RepeatMode;
@@ -73,6 +77,9 @@ const initial: PlayerState = {
   gains: [...FLAT],
   echo: 'off',
   nextRoom: 'off',
+  reverb: 'off',
+  bass: 'off',
+  eightD: 'off',
   activeClip: null,
   repeat: 'off',
   loadNonce: 0,
@@ -323,7 +330,8 @@ const load = (sound: Sound) => {
     }
   });
   el.addEventListener('ended', () => {
-    if (autoDjState().mode === 'sound') {
+    const { on, mode } = autoDjState();
+    if (on && mode === 'sound') {
       void cueSound(sound, 0);
       return;
     }
@@ -332,7 +340,14 @@ const load = (sound: Sound) => {
 
   audioEngine.registerHandle(el);
   audioEngine.buildGraph(el);
-  audioEngine.apply(state.gains, state.nextRoom, state.echo);
+  audioEngine.apply(
+    state.gains,
+    state.nextRoom,
+    state.echo,
+    state.reverb,
+    state.bass,
+  );
+  audioEngine.setEightD(state.eightD);
   element = el;
   set({
     current: sound,
@@ -492,6 +507,21 @@ export const setNextRoom = (level: EffectLevel) => {
   set({ nextRoom: level });
 };
 
+export const setReverb = (level: EffectLevel) => {
+  audioEngine.setReverb(level);
+  set({ reverb: level });
+};
+
+export const setBass = (level: EffectLevel) => {
+  audioEngine.setBass(level);
+  set({ bass: level });
+};
+
+export const setEightD = (level: EffectLevel) => {
+  audioEngine.setEightD(level);
+  set({ eightD: level });
+};
+
 // ── Clips ───────────────────────────────────────────────────────────────
 
 let clipEnding = false;
@@ -587,7 +617,8 @@ export const setRepeat = (repeat: RepeatMode) => {
  */
 export const resetPlayer = () => {
   release();
-  audioEngine.apply(FLAT, 'off', 'off');
+  audioEngine.apply(FLAT, 'off', 'off', 'off', 'off');
+  audioEngine.setEightD('off');
   forgetClips();
   forgetWaveforms();
   forgetMemberSince();

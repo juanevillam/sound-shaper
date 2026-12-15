@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-import { AUTO_DJ_MODES, isAutoDjMode } from '@app/lib/autoDj/plan';
 import { RATE_RANGE, rateLabel, RATE_STEP } from '@app/lib/player';
 import {
   EFFECT_LEVELS,
@@ -11,8 +10,7 @@ import {
   type EffectLevel,
 } from '@app/lib/shapeDsp';
 
-import { prefersReducedMotion } from '../analyser';
-import { byHand, setAutoDjMode, useAutoDj } from '../autoDj';
+import { byHand, useAutoDj } from '../autoDj';
 import { locale, t } from '../i18n';
 import {
   presetOf,
@@ -25,6 +23,7 @@ import {
   usePlayer,
 } from '../player';
 
+import { ChevronRightGlyph } from './glyphs';
 import {
   EchoScope,
   eqExtremeDb,
@@ -43,9 +42,6 @@ const setKeepPitch = byHand(setKeepPitchRaw);
 const setNextRoom = byHand(setNextRoomRaw);
 const setPreset = byHand(setPresetRaw);
 const setRate = byHand(setRateRaw);
-
-/** The app's `SKELETON_DELAY_MS`: a wait shorter than this shows nothing. */
-const PROGRESS_DELAY_MS = 400;
 
 /**
  * The Shape card's summary — the app's `useShapeSummary`: it states what is
@@ -113,68 +109,14 @@ const LevelPicker = ({
   </div>
 );
 
-/**
- * DJ Juan — the sheet's last section, as in the app: a menu picker (Off,
- * This Sound, All Sounds), a footer, and while the library is being read in All
- * Sounds mode a "Reading Library · 3 of 12" row, shown only once the wait has
- * lasted long enough to be worth naming.
- */
-function AutoDjSection() {
-  const mode = useAutoDj(s => s.mode);
-  const ready = useAutoDj(s => s.ready);
-  const total = useAutoDj(s => s.total);
-  const reading = mode === 'all' && total > 0 && ready < total;
-  const [shown, setShown] = useState(false);
-
-  useEffect(() => {
-    if (!reading) {
-      setShown(false);
-      return;
-    }
-    const timer = setTimeout(() => setShown(true), PROGRESS_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [reading]);
-
-  return (
-    <section>
-      <div className="card">
-        <label
-          className={mode !== 'off' ? 'cell picker is-active' : 'cell picker'}
-        >
-          <span className="cell-name">{t('player.autoDj')}</span>
-          <select
-            value={mode}
-            onChange={e => {
-              const m = e.target.value;
-              if (isAutoDjMode(m)) setAutoDjMode(m);
-            }}
-          >
-            {AUTO_DJ_MODES.map(m => (
-              <option key={m} value={m}>
-                {t(`player.autoDjMode.${m}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {reading && shown && (
-          <div className="cell">
-            <span className="cell-name">{t('player.autoDjPreparing')}</span>
-            <span className="cell-value is-tabular">
-              {t('player.autoDjProgress', {
-                ready: String(ready),
-                total: String(total),
-              })}
-            </span>
-          </div>
-        )}
-      </div>
-      <p className="section-foot">{t('player.autoDjDescription')}</p>
-    </section>
-  );
-}
-
 /** The Shape sheet's form — what `SidePanel` holds while Shape is open. */
-export function ShapeForm({ covered = false }: { covered?: boolean }) {
+export function ShapeForm({
+  covered = false,
+  onDj,
+}: {
+  covered?: boolean;
+  onDj: () => void;
+}) {
   const playing = usePlayer(s => s.playing);
   const scopesLive = playing && !covered;
   const gains = usePlayer(s => s.gains);
@@ -183,51 +125,24 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
   const keepPitch = usePlayer(s => s.keepPitch);
   const echo = usePlayer(s => s.echo);
   const nextRoom = usePlayer(s => s.nextRoom);
-  const djOn = useAutoDj(s => s.on);
-  const djFocus = useAutoDj(s => s.focus);
   const preset = presetOf(gains);
-  const presetsRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!djOn || !djFocus) return;
-    const form = presetsRef.current?.closest<HTMLElement>('.form');
-    if (!form) return;
-    const maxScroll = Math.max(0, form.scrollHeight - form.clientHeight);
-    if (maxScroll <= 0) return;
-
-    let top = form.scrollTop;
-    if (djFocus === 'presets' || djFocus === 'eq') {
-      top = 0;
-    } else {
-      const target = form.querySelector<HTMLElement>(
-        `[data-dj-section="${djFocus}"]`,
-      );
-      if (target) {
-        const formRect = form.getBoundingClientRect();
-        const targetRect = target.getBoundingClientRect();
-        const offsetInForm = targetRect.top - formRect.top + form.scrollTop;
-        top = Math.min(
-          Math.max(0, offsetInForm - form.clientHeight * 0.4),
-          maxScroll,
-        );
-      } else if (djFocus === 'echo' || djFocus === 'nextRoom') {
-        top = maxScroll;
-      }
-    }
-    if (Math.abs(form.scrollTop - top) > 2) {
-      form.scrollTo({
-        top,
-        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-      });
-    }
-  }, [djOn, djFocus]);
 
   const eqActive = gains.some(g => g !== 0);
   const eqDb = eqExtremeDb(gains);
 
   return (
     <>
-      <div ref={presetsRef} className="card" data-dj-section="presets">
+      {/* DJ Juan takes the controls, so he takes this sheet's place. */}
+      <div className="card">
+        <button type="button" className="cell link-row" onClick={onDj}>
+          <span className="cell-name">{t('player.autoDj')}</span>
+          <span className="chevron">
+            <ChevronRightGlyph />
+          </span>
+        </button>
+      </div>
+
+      <div className="card">
         <label
           className={
             preset !== 'flat' ? 'cell picker is-active' : 'cell picker'
@@ -247,7 +162,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
         </label>
       </div>
 
-      <section data-dj-section="eq">
+      <section>
         <h3 className="section-head split has-value">
           <span>{t('player.eq.title')}</span>
           {eqActive && (
@@ -288,7 +203,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
         <p className="section-foot">{t('player.eq.hint')}</p>
       </section>
 
-      <section data-dj-section="speed">
+      <section>
         <h3 className="section-head split has-value">
           <span>{t('player.speed')}</span>
           <span className={rate !== 1 ? 'head-value is-active' : 'head-value'}>
@@ -318,7 +233,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
         </div>
       </section>
 
-      <section data-dj-section="keepPitch">
+      <section>
         <div className="card">
           <label className="cell">
             <span className="cell-name">{t('player.keepPitch')}</span>
@@ -334,7 +249,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
         <p className="section-foot">{t('player.keepPitchDescription')}</p>
       </section>
 
-      <section data-dj-section="echo">
+      <section>
         <LevelPicker
           label={t('player.echo')}
           value={echo}
@@ -345,7 +260,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
         <p className="section-foot">{t('player.echoDescription')}</p>
       </section>
 
-      <section data-dj-section="nextRoom">
+      <section>
         <LevelPicker
           label={t('player.nextRoom')}
           value={nextRoom}
@@ -357,8 +272,6 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
         />
         <p className="section-foot">{t('player.nextRoomDescription')}</p>
       </section>
-
-      <AutoDjSection />
     </>
   );
 }

@@ -278,12 +278,15 @@ export const useTrophySystem = (uid: string, library: Library) => {
   const { hydrated: totals, listened, clips } = useCounters();
   const count = library.state === 'ready' ? library.sounds.length : null;
   // Shaping is anything the Shape summary would print: a curve, a speed,
-  // Next Room or Echo.
+  // an effect.
   const shaped = usePlayer(
     s =>
       s.rate !== 1 ||
       s.nextRoom !== 'off' ||
       s.echo !== 'off' ||
+      s.reverb !== 'off' ||
+      s.bass !== 'off' ||
+      s.eightD !== 'off' ||
       s.gains.some(gain => gain !== 0),
   );
 
