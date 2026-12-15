@@ -1,13 +1,9 @@
 import {
   AWAY,
   BRIGHTEST,
+  LENS,
   LENS_CLOSE_MS,
-  LENS_GLIDE_MS,
   LENS_SPRING,
-  padAt,
-  padCentre,
-  swollen,
-  touched,
   touchOn,
   UNDER,
   type Touch,
@@ -43,8 +39,6 @@ type Kick = { sinceS: number; size: number };
 /** A light this long after its beat is worse than none. */
 const LATE_S = 0.04;
 
-type Spot = { x: number; y: number };
-
 const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) ** 2);
 
 const kickAt = ({ sinceS, size }: Kick): number => {
@@ -69,6 +63,7 @@ export const padStage = (grid: HTMLElement) => {
   }));
   const wrote = pads.map(() => ({
     place: '',
+    over: false,
     scale: '',
     light: '',
     grown: false,
@@ -79,12 +74,9 @@ export const padStage = (grid: HTMLElement) => {
   /** How long this screen's frames are. */
   let frameS = 1 / 60;
 
-  // The lens: the pad it stands on, where it is on its way there, and how far
-  // it has opened.
-  let on = 0;
+  // The lens: where the pointer is, and how far it has opened.
   let x = 0;
   let y = 0;
-  let glide: { from: Spot; to: Spot; ms: number } | null = null;
   let open = 0;
   let speed = 0;
   let closing: { from: number; ms: number } | null = null;
@@ -111,30 +103,33 @@ export const padStage = (grid: HTMLElement) => {
     const right = Math.round(touch.right * pixels) / pixels;
     const down = Math.round(touch.down * pixels) / pixels;
     const place = touch.near ? `translate(${right}px, ${down}px)` : '';
-    if (had.place !== place) {
+    const over = touch.lit > UNDER;
+    if (had.place !== place || had.over !== over) {
+      had.over = over;
       had.place = place;
       cell.style.transform = place;
       cell.style.zIndex = touch.near
-        ? String(2 + Math.round(touch.near * 20))
+        ? String(2 + Math.round(touch.near * 20) + (touch.lit > UNDER ? 20 : 0))
         : '';
     }
     const jump =
       i === active ? Math.max(0, ...kicks.map(kick => kickAt(kick))) : 0;
-    const size = jump + swollen(touch.near);
+    const size = 1 + jump + LENS.grow * touch.near;
     const scale = size === 1 ? '' : `scale(${size.toFixed(4)})`;
     if (had.scale !== scale) {
       had.scale = scale;
       plate.style.transform = scale;
     }
-    const near = touched(touch.near);
     const most = BRIGHTEST[scheme];
-    const opacity = Math.min(1, Math.min(most, lit * most) + near).toFixed(3);
+    const opacity = Math.min(1, Math.min(most, lit * most) + touch.lit).toFixed(
+      3,
+    );
     if (had.light !== opacity) {
       had.light = opacity;
       light.style.opacity = opacity;
     }
     // The one under the pointer shows its number drawn large.
-    const grown = near > UNDER;
+    const grown = touch.lit > UNDER;
     if (had.grown !== grown) {
       had.grown = grown;
       cell.toggleAttribute('data-grown', grown);
@@ -151,14 +146,6 @@ export const padStage = (grid: HTMLElement) => {
   };
 
   const moveLens = (dt: number) => {
-    if (glide) {
-      glide.ms += dt * 1000;
-      const left = 1 - Math.min(1, glide.ms / LENS_GLIDE_MS);
-      const gone = 1 - left * left;
-      x = glide.from.x + (glide.to.x - glide.from.x) * gone;
-      y = glide.from.y + (glide.to.y - glide.from.y) * gone;
-      if (!left) glide = null;
-    }
     if (closing) {
       closing.ms += dt * 1000;
       const t = Math.min(1, closing.ms / LENS_CLOSE_MS);
@@ -199,7 +186,6 @@ export const padStage = (grid: HTMLElement) => {
     const going =
       cues.length ||
       kicks.length ||
-      glide ||
       closing ||
       (wanted && (open !== 1 || speed));
     raf = going ? requestAnimationFrame(loop) : 0;
@@ -217,18 +203,10 @@ export const padStage = (grid: HTMLElement) => {
      * the next one, and a beat falls anywhere within the one it is drawn in.
      */
     leadS: () => frameS * 1.5,
-    /** Open on the pad here, or go on to it. */
+    /** Open over this place, or follow it there. */
     point: (px: number, py: number) => {
-      const id = padAt(px, py, width, height);
-      if (wanted && id === on) return;
-      // Off the grid there is no pad to stand on: it goes where the finger is.
-      const to = id ? padCentre(id, width, height) : { x: px, y: py };
-      if (wanted && on) glide = { from: { x, y }, to, ms: 0 };
-      else {
-        glide = null;
-        ({ x, y } = to);
-      }
-      on = id;
+      x = px;
+      y = py;
       if (!wanted) {
         wanted = true;
         closing = null;

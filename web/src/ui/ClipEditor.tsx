@@ -14,7 +14,12 @@ import { t } from '../i18n';
 import type { Sound } from '../library';
 import { cue, pause, playClip, scrubTo, usePlayer } from '../player';
 import { noteClipSaved } from '../trophies';
-import { levelAt, useWaveform, type Waveform } from '../waveform';
+import {
+  levelAt,
+  useWaveform,
+  type Waveform,
+  type WaveformState,
+} from '../waveform';
 
 import { PlayPauseGlyph } from './glyphs';
 import { showToast } from './Toast';
@@ -48,7 +53,12 @@ const OVERVIEW_BAR_WIDTH = 1.5;
 const CAP_WIDTH = 14;
 const MIN_GAP_S = 1;
 const SKIP_S = 15;
+/** The bone's share of the ink's height, where the wave will stand. */
 const BONE_LEVEL = 0.18;
+const BAND_BONE = Math.round(BONE_LEVEL * WAVE_HEIGHT * WAVE_INK_RATIO);
+const OVERVIEW_BONE = Math.round(BONE_LEVEL * OVERVIEW_HEIGHT);
+const INK_IN_MS = 220;
+const BONE_OUT_MS = 180;
 
 const PALETTES = {
   dark: {
@@ -172,6 +182,55 @@ function useLiveGlow(live: boolean, playing: boolean): number {
   return glow;
 }
 
+/**
+ * THE WAVE ARRIVES AS A CROSSFADE — the app's. While the sound is being read a
+ * solid bone holds its place: flat bars stood there before, and a quiet
+ * recording looks just like them. A wave already in hand stands at once,
+ * because nothing arrived. `ink` is how far the bars are in, 0 to 1.
+ */
+const useArrival = (state: WaveformState['state']) => {
+  const [ink, setInk] = useState(state === 'ready' ? 1 : 0);
+  const [bone, setBone] = useState(state === 'loading');
+  const there = useRef(state === 'ready');
+
+  useEffect(() => {
+    if (state === 'loading') {
+      there.current = false;
+      setInk(0);
+      setBone(true);
+      return;
+    }
+    const gone = setTimeout(() => setBone(false), BONE_OUT_MS);
+    let frame = 0;
+    if (state === 'ready' && !there.current) {
+      there.current = true;
+      let from = 0;
+      const step = (now: number) => {
+        from ||= now;
+        const at = Math.min(1, (now - from) / INK_IN_MS);
+        setInk(at < 0.5 ? 2 * at * at : 1 - 2 * (1 - at) ** 2);
+        if (at < 1) frame = requestAnimationFrame(step);
+      };
+      // Behind another tab no frame comes, and it has to be there anyway.
+      if (isTabHidden()) setInk(1);
+      else frame = requestAnimationFrame(step);
+    }
+    return () => {
+      clearTimeout(gone);
+      if (frame) {
+        cancelAnimationFrame(frame);
+        setInk(1);
+      }
+    };
+  }, [state]);
+
+  return {
+    bone: bone && (state === 'loading' ? 'is-waiting' : 'is-leaving'),
+    ink,
+  };
+};
+type Arrival = ReturnType<typeof useArrival>;
+
 type Drag =
   | { kind: 'scrub'; x0: number; base: number; head: number }
   | { kind: 'start' | 'end' }
@@ -187,6 +246,7 @@ export function ClipEditor({
   onDone: () => void;
 }) {
   const wave = useWaveform(sound.id, sound.audioUrl);
+  const arrival = useArrival(wave.state);
   const position = usePlayer(s => s.position);
   const playing = usePlayer(s => s.playing);
   const engineDuration = usePlayer(s => s.duration);
@@ -262,6 +322,7 @@ export function ClipEditor({
   return (
     <div className="editor">
       <Band
+        arrival={arrival}
         waveform={wave.state === 'ready' ? wave.waveform : null}
         failed={wave.state === 'failed'}
         duration={duration}
@@ -277,6 +338,7 @@ export function ClipEditor({
 
       <div className="editor-overview">
         <Overview
+          arrival={arrival}
           waveform={wave.state === 'ready' ? wave.waveform : null}
           duration={duration}
           head={head}
@@ -412,6 +474,7 @@ const EditorCommit = ({
 };
 
 function Band({
+  arrival,
   waveform,
   failed,
   duration,
@@ -424,6 +487,7 @@ function Band({
   setDrag,
   setEdge,
 }: {
+  arrival: Arrival;
   waveform: Waveform | null;
   failed: boolean;
   duration: number;
@@ -480,14 +544,14 @@ function Band({
     const inBars: { bx: number; by: number; bh: number; played: boolean }[] =
       [];
 
-    for (let k = Math.floor(fromS / pitchS); k * pitchS < toS; k += 1) {
+    for (
+      let k = Math.floor(fromS / pitchS);
+      waveform && k * pitchS < toS;
+      k += 1
+    ) {
       const s = k * pitchS;
       const inRange = s >= start && s <= end;
-      const level = waveform
-        ? levelAt(waveform, s, s + pitchS)
-        : failed
-          ? 0
-          : BONE_LEVEL;
+      const level = levelAt(waveform, s, s + pitchS);
       const bh = Math.max(2, level * WAVE_HEIGHT * WAVE_INK_RATIO);
       const bx = x(s);
       const by = (WAVE_HEIGHT - bh) / 2;
@@ -498,6 +562,7 @@ function Band({
       }
     }
 
+    ctx.globalAlpha = arrival.ink;
     if (outBars.length > 0) {
       ctx.fillStyle = `rgb(${INK} / 0.35)`;
       ctx.beginPath();
@@ -534,6 +599,8 @@ function Band({
       }
       ctx.restore();
     }
+
+    ctx.globalAlpha = 1;
 
     // The ruler: a second per label, one minor tick at the half.
     ctx.fillStyle = MUTED;
@@ -581,45 +648,63 @@ function Band({
     return head + (clientX - rect.left - width / 2) / PPS;
   };
 
+  // As much of the track as the window shows.
+  const boneFrom = Math.max(0, width / 2 - head * PPS);
+  const boneTo = Math.min(width, width / 2 + (duration - head) * PPS);
+
   return (
-    <canvas
-      ref={ref}
-      className={drag ? 'editor-band is-dragging' : 'editor-band'}
-      style={{ height }}
-      aria-hidden="true"
-      onPointerDown={e => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const rect = e.currentTarget.getBoundingClientRect();
-        const px = e.clientX - rect.left;
-        const xs = width / 2 + (start - head) * PPS;
-        const xe = width / 2 + (end - head) * PPS;
-        if (Math.abs(px - xe) <= EDGE_TOUCH) setDrag({ kind: 'end' });
-        else if (Math.abs(px - xs) <= EDGE_TOUCH) setDrag({ kind: 'start' });
-        else setDrag({ kind: 'scrub', x0: e.clientX, base: head, head });
-      }}
-      onPointerMove={e => {
-        if (!drag) return;
-        if (drag.kind === 'start' || drag.kind === 'end')
-          setEdge(drag.kind, timeAt(e.clientX));
-        else if (drag.kind === 'scrub')
-          setDrag({
-            ...drag,
-            head: Math.min(
-              Math.max(drag.base - (e.clientX - drag.x0) / PPS, 0),
-              duration,
-            ),
-          });
-      }}
-      onPointerUp={() => {
-        if (drag?.kind === 'scrub') scrubTo(drag.head);
-        setDrag(null);
-      }}
-      onPointerCancel={() => setDrag(null)}
-    />
+    <div className="editor-stage editor-band">
+      {arrival.bone && (
+        <span
+          className={`bone editor-bone ${arrival.bone}`}
+          style={{
+            left: boneFrom,
+            top: (WAVE_HEIGHT - BAND_BONE) / 2,
+            width: boneTo - boneFrom,
+            height: BAND_BONE,
+          }}
+        />
+      )}
+      <canvas
+        ref={ref}
+        className={drag ? 'editor-band is-dragging' : 'editor-band'}
+        style={{ height }}
+        aria-hidden="true"
+        onPointerDown={e => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const rect = e.currentTarget.getBoundingClientRect();
+          const px = e.clientX - rect.left;
+          const xs = width / 2 + (start - head) * PPS;
+          const xe = width / 2 + (end - head) * PPS;
+          if (Math.abs(px - xe) <= EDGE_TOUCH) setDrag({ kind: 'end' });
+          else if (Math.abs(px - xs) <= EDGE_TOUCH) setDrag({ kind: 'start' });
+          else setDrag({ kind: 'scrub', x0: e.clientX, base: head, head });
+        }}
+        onPointerMove={e => {
+          if (!drag) return;
+          if (drag.kind === 'start' || drag.kind === 'end')
+            setEdge(drag.kind, timeAt(e.clientX));
+          else if (drag.kind === 'scrub')
+            setDrag({
+              ...drag,
+              head: Math.min(
+                Math.max(drag.base - (e.clientX - drag.x0) / PPS, 0),
+                duration,
+              ),
+            });
+        }}
+        onPointerUp={() => {
+          if (drag?.kind === 'scrub') scrubTo(drag.head);
+          setDrag(null);
+        }}
+        onPointerCancel={() => setDrag(null)}
+      />
+    </div>
   );
 }
 
 function Overview({
+  arrival,
   waveform,
   duration,
   head,
@@ -630,6 +715,7 @@ function Overview({
   setActiveEdge,
   setEdge,
 }: {
+  arrival: Arrival;
   waveform: Waveform | null;
   duration: number;
   head: number;
@@ -662,17 +748,16 @@ function Overview({
     ctx.roundRect(0, 0, width, OVERVIEW_HEIGHT, 8);
     ctx.fill();
 
-    const bars = Math.floor(inner / OVERVIEW_BAR_PITCH);
+    const bars = waveform ? Math.floor(inner / OVERVIEW_BAR_PITCH) : 0;
     const pitchS = (OVERVIEW_BAR_PITCH / inner) * duration;
 
+    ctx.globalAlpha = arrival.ink;
     ctx.fillStyle = `rgb(${INK} / 0.34)`;
     ctx.beginPath();
-    for (let i = 0; i < bars; i += 1) {
+    for (let i = 0; waveform && i < bars; i += 1) {
       const s = i * pitchS;
       if (s >= start && s <= end) continue;
-      const level = waveform
-        ? levelAt(waveform, s, (i + 1) * pitchS)
-        : BONE_LEVEL;
+      const level = levelAt(waveform, s, (i + 1) * pitchS);
       const h = Math.max(1.5, level * (OVERVIEW_HEIGHT - 12));
       ctx.rect(
         CAP_WIDTH + i * OVERVIEW_BAR_PITCH,
@@ -690,12 +775,10 @@ function Overview({
       ctx.shadowBlur = 3 * glow;
     }
     ctx.beginPath();
-    for (let i = 0; i < bars; i += 1) {
+    for (let i = 0; waveform && i < bars; i += 1) {
       const s = i * pitchS;
       if (s < start || s > end) continue;
-      const level = waveform
-        ? levelAt(waveform, s, (i + 1) * pitchS)
-        : BONE_LEVEL;
+      const level = levelAt(waveform, s, (i + 1) * pitchS);
       const h = Math.max(1.5, level * (OVERVIEW_HEIGHT - 12));
       ctx.rect(
         CAP_WIDTH + i * OVERVIEW_BAR_PITCH,
@@ -706,6 +789,7 @@ function Overview({
     }
     ctx.fill();
     ctx.restore();
+    ctx.globalAlpha = 1;
 
     // The selection frame: rails top and bottom, a cap at each end with a
     // chevron pointing in — the app's ClipTrimFrame.
@@ -740,47 +824,63 @@ function Overview({
   };
 
   return (
-    <canvas
-      ref={ref}
-      className="editor-strip"
-      style={{ height: OVERVIEW_HEIGHT }}
-      aria-hidden="true"
-      onPointerDown={e => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
-        if (Math.abs(px - (x(end) + CAP_WIDTH / 2)) <= CAP_WIDTH + 8) {
-          setHeld('end');
-          setActiveEdge('end');
-        } else if (Math.abs(px - (x(start) - CAP_WIDTH / 2)) <= CAP_WIDTH + 8) {
-          setHeld('start');
-          setActiveEdge('start');
-        } else {
-          setHeld('seek');
-          setDrag({ kind: 'seek', head: timeAt(e.clientX) });
-        }
-      }}
-      onPointerMove={e => {
-        if (held === 'start' || held === 'end')
-          setEdge(held, timeAt(e.clientX));
-        else if (held === 'seek')
-          setDrag({
-            kind: 'seek',
-            head: Math.min(Math.max(timeAt(e.clientX), 0), duration),
-          });
-      }}
-      onPointerUp={e => {
-        if (held === 'seek')
-          scrubTo(Math.min(Math.max(timeAt(e.clientX), 0), duration));
-        setHeld(null);
-        setActiveEdge(null);
-        setDrag(null);
-      }}
-      onPointerCancel={() => {
-        setHeld(null);
-        setActiveEdge(null);
-        setDrag(null);
-      }}
-    />
+    <div className="editor-stage">
+      {arrival.bone && (
+        <span
+          className={`bone editor-bone ${arrival.bone}`}
+          style={{
+            left: CAP_WIDTH,
+            right: CAP_WIDTH,
+            top: (OVERVIEW_HEIGHT - OVERVIEW_BONE) / 2,
+            height: OVERVIEW_BONE,
+          }}
+        />
+      )}
+      <canvas
+        ref={ref}
+        className="editor-strip"
+        style={{ height: OVERVIEW_HEIGHT }}
+        aria-hidden="true"
+        onPointerDown={e => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
+          if (Math.abs(px - (x(end) + CAP_WIDTH / 2)) <= CAP_WIDTH + 8) {
+            setHeld('end');
+            setActiveEdge('end');
+          } else if (
+            Math.abs(px - (x(start) - CAP_WIDTH / 2)) <=
+            CAP_WIDTH + 8
+          ) {
+            setHeld('start');
+            setActiveEdge('start');
+          } else {
+            setHeld('seek');
+            setDrag({ kind: 'seek', head: timeAt(e.clientX) });
+          }
+        }}
+        onPointerMove={e => {
+          if (held === 'start' || held === 'end')
+            setEdge(held, timeAt(e.clientX));
+          else if (held === 'seek')
+            setDrag({
+              kind: 'seek',
+              head: Math.min(Math.max(timeAt(e.clientX), 0), duration),
+            });
+        }}
+        onPointerUp={e => {
+          if (held === 'seek')
+            scrubTo(Math.min(Math.max(timeAt(e.clientX), 0), duration));
+          setHeld(null);
+          setActiveEdge(null);
+          setDrag(null);
+        }}
+        onPointerCancel={() => {
+          setHeld(null);
+          setActiveEdge(null);
+          setDrag(null);
+        }}
+      />
+    </div>
   );
 }
 

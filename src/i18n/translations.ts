@@ -139,10 +139,6 @@ export const translations = {
         pitchOff: 'Pitch Off',
         presets: 'Presets',
         allOff: 'Turn Off All Effects',
-        // Under the inspector: what is on besides the tab being looked at.
-        alsoOn: 'Also on: {items}.',
-        alsoOnItem: '{name} {value}',
-        alsoOnSeparator: ', ',
         // THE INSPECTOR'S TILES — one word each, five across a card.
         tiles: {
           eq: 'EQ',
@@ -561,9 +557,6 @@ export const translations = {
         pitchOff: 'Tono libre',
         presets: 'Ajustes preestablecidos',
         allOff: 'Desactivar todos los efectos',
-        alsoOn: 'También con: {items}.',
-        alsoOnItem: '{name} ({value})',
-        alsoOnSeparator: ', ',
         tiles: {
           eq: 'EQ',
           echo: 'Eco',
@@ -933,9 +926,6 @@ export const translations = {
         pitchOff: '不保持音高',
         presets: '预置',
         allOff: '关闭所有效果',
-        alsoOn: '同时开启：{items}。',
-        alsoOnItem: '{name}（{value}）',
-        alsoOnSeparator: '、',
         tiles: {
           eq: '均衡',
           echo: '回声',

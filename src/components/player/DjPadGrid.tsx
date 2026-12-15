@@ -4,7 +4,6 @@ import { PixelRatio, StyleSheet, Text, View } from 'react-native';
 
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
   makeMutable,
   runOnJS,
   useAnimatedReaction,
@@ -24,18 +23,15 @@ import {
   BRIGHTEST,
   GRID_MIN_HEIGHT,
   HEAD_REST_ALPHA,
+  LENS,
   LENS_CLOSE_MS,
-  LENS_GLIDE_MS,
   LENS_SPRING,
   NUMBER_ALPHA,
   PAD_GAP,
   padAt,
-  padCentre,
   padFill,
   REST_MS,
   SET_OFF,
-  swollen,
-  touched,
   touchOn,
   UNDER,
   type Touch,
@@ -62,7 +58,7 @@ import { usePadShow } from './usePadShow';
 // show (`usePadShow`), on the beat.
 //
 // A FINGER SLIDES OVER THEM, and lets go on the one it wants (Juan,
-// 2026-12-15): that one swells under it, and the screen names the one it is over.
+// 2026-12-15): they swell under it, and the screen names the one it is over.
 // A plain tap is the same gesture, only shorter.
 //
 // MONOCHROME, like juanevillam.com: the playing pad is the ink itself, and
@@ -119,29 +115,31 @@ const Pad = memo(function Pad({
   // drawn at (Juan, twice, 2026-12-15). The pad only MOVES, in whole pixels;
   // the one under the finger shows a second number, drawn at the larger size.
   const placeStyle = useAnimatedStyle(() => {
-    const { down, near, right } = touch.value;
+    const { down, lit, near, right } = touch.value;
     return {
       transform: [
         { translateX: Math.round(right * PIXELS) / PIXELS },
         { translateY: Math.round(down * PIXELS) / PIXELS },
       ],
-      zIndex: near ? 2 + Math.round(near * 20) : on ? 1 : 0,
+      // The one it is on over its neighbours, even where they are as near.
+      zIndex: near
+        ? 2 + Math.round(near * 20) + (lit > UNDER ? 20 : 0)
+        : on
+          ? 1
+          : 0,
     };
   });
   const plateStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: kick.value + swollen(touch.value.near) }],
+    transform: [{ scale: 1 + kick.value + LENS.grow * touch.value.near }],
   }));
   const numberStyle = useAnimatedStyle(() => ({
-    opacity: touched(touch.value.near) > UNDER ? 0 : 1,
+    opacity: touch.value.lit > UNDER ? 0 : 1,
   }));
   const grownStyle = useAnimatedStyle(() => ({
-    opacity: touched(touch.value.near) > UNDER ? 1 : 0,
+    opacity: touch.value.lit > UNDER ? 1 : 0,
   }));
   const lightStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(
-      1,
-      Math.min(most, light.value * most) + touched(touch.value.near),
-    ),
+    opacity: Math.min(1, Math.min(most, light.value * most) + touch.value.lit),
   }));
 
   return (
@@ -353,19 +351,10 @@ export function DjPadGrid({
     };
     const move = (px: number, py: number) => {
       'worklet';
+      x.value = px;
+      y.value = py;
       const id = at(px, py);
       if (id === under.value) return;
-      // It stands on the pad, and glides from one to the next. Off the grid
-      // there is none to stand on, so it goes where the finger is.
-      const to = id
-        ? padCentre(id, width.value, height.value)
-        : { x: px, y: py };
-      const glide = {
-        duration: under.value ? LENS_GLIDE_MS : 0,
-        easing: Easing.out(Easing.quad),
-      };
-      x.value = withTiming(to.x, glide);
-      y.value = withTiming(to.y, glide);
       under.value = id;
       runOnJS(hover)(id || null);
     };

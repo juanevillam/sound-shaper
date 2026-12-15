@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  LENS,
-  padAt,
-  padCentre,
-  padFill,
-  swollen,
-  touched,
-  touchOn,
-} from '../../src/lib/autoDj/pads';
+import { LENS, padAt, padFill, touchOn } from '../../src/lib/autoDj/pads';
 import { DJ_SETS } from '../../src/lib/autoDj/setLibrary';
 
 const box = { width: 374, height: 494 };
@@ -31,7 +23,7 @@ describe('the lens', () => {
 
   it('is strongest under the finger, pushes the rest out, and ends', () => {
     const { x, y } = at(32);
-    expect(touch(31, x, y)).toEqual({ near: 1, right: 0, down: 0 });
+    expect(touch(31, x, y)).toEqual({ near: 1, right: 0, down: 0, lit: 1 });
     const right = touch(32, x, y)!;
     expect(right.near).toBeLessThan(1);
     expect(right.right).toBeGreaterThan(0);
@@ -41,25 +33,16 @@ describe('the lens', () => {
     expect(touch(31, x, y, 0)).toBeNull();
   });
 
-  it('makes one pad the chosen one, clear of every other', () => {
-    for (const { id } of DJ_SETS) {
-      const { x, y } = padCentre(id, box.width, box.height);
-      expect(padAt(x, y, box.width, box.height)).toBe(id);
-    }
-    const { x, y } = padCentre(32, box.width, box.height);
-    const near = (i: number) => touch(i, x, y)?.near ?? 0;
-    expect(swollen(near(31))).toBeCloseTo(1.5);
-    for (let i = 0; i < 70; i += 1) {
-      if (i === 31) continue;
-      expect(swollen(near(i))).toBeLessThanOrEqual(1);
-      expect(touched(near(i))).toBeLessThan(0.05);
-    }
-    // Its edge stops before the next pad's starts, the gap between them kept.
+  it('makes one pad solid and no other, even near an edge', () => {
     const cell = box.width / 7;
-    const beside = touch(32, x, y)!;
-    const edge = (swollen(1) * (cell - 4)) / 2;
-    const next = cell + beside.right - (swollen(beside.near) * (cell - 4)) / 2;
-    expect(next - edge).toBeGreaterThan(0.5);
+    for (const off of [-0.49, 0, 0.49]) {
+      const { x, y } = at(32);
+      for (let i = 0; i < 70; i += 1) {
+        const lit = touch(i, x + off * cell, y)?.lit ?? 0;
+        if (i === 31) expect(lit).toBe(1);
+        else expect(lit).toBeLessThan(0.3);
+      }
+    }
   });
 
   it('fills denser on the way down', () => {

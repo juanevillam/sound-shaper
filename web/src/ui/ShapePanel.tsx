@@ -23,6 +23,7 @@ import {
   bassBoostDb,
   echoTapDb,
   eqExtremeDb,
+  eqLevel,
   formatSignedDb,
   nextRoom1kDb,
   reverbDecayLabel,
@@ -39,6 +40,7 @@ import { byHand, ownedByStyle, useAutoDj } from '../autoDj';
 import { locale, t, useLocale } from '../i18n';
 import {
   applyStyle,
+  clearEffects,
   playerState,
   presetOf,
   setBand,
@@ -145,13 +147,24 @@ const ALONG_AFTER_MS = 150;
 /**
  * A SEGMENTED CONTROL THAT SCROLLS — the app's `ShapeTilesIos`: one capsule, a
  * thumb that slides, edges that fade while there are more tabs past them, and
- * the selected one centred.
+ * the selected one centred. A tab that is on is filled, and how full says how
+ * strong it is.
  */
+/** How full a tab is. No stronger: the label over it has to stay readable. */
+const TAB_FILL: Record<EffectLevel, number> = {
+  off: 0,
+  low: 0.18,
+  medium: 0.35,
+  high: 0.55,
+};
+
 function Tabs({
+  levelOf,
   onSelect,
   selected,
   spoken,
 }: {
+  levelOf: (key: InspectorKey) => EffectLevel;
   onSelect: (key: InspectorKey) => void;
   selected: InspectorKey;
   /** The full name and its state: "Reverb, Medium". */
@@ -306,6 +319,7 @@ function Tabs({
             aria-controls="shape-inspector"
             aria-label={spoken(key)}
             tabIndex={key === selected ? 0 : -1}
+            style={{ '--full': TAB_FILL[levelOf(key)] } as React.CSSProperties}
             onClick={() => {
               if (!dragged.current) onSelect(key);
             }}
@@ -511,11 +525,6 @@ export function ShapeForm({
     selected === 'eq'
       ? shaped && formatSignedDb(eqExtremeDb(gains), locale)
       : level !== 'off' && metaOf[selected](level);
-  const alsoOn = INSPECTOR_KEYS.filter(key => key !== selected && isOn(key))
-    .map(key =>
-      t('player.shape.alsoOnItem', { name: nameOf(key), value: valueOf(key) }),
-    )
-    .join(t('player.shape.alsoOnSeparator'));
   const Scope = selected === 'eq' ? null : SCOPES[selected];
 
   return (
@@ -609,6 +618,7 @@ export function ShapeForm({
         />
         <div className="card inspector">
           <Tabs
+            levelOf={key => (key === 'eq' ? eqLevel(gains) : levels[key])}
             selected={selected}
             onSelect={setSelected}
             spoken={key => `${nameOf(key)}, ${valueOf(key)}`}
@@ -678,17 +688,32 @@ export function ShapeForm({
             )}
           </div>
         </div>
-        <div className="section-foot">
-          <p>
-            {t(
-              selected === 'eq'
-                ? 'player.eq.description'
-                : `player.${selected}Description`,
-            )}
-          </p>
-          {alsoOn && <p>{t('player.shape.alsoOn', { items: alsoOn })}</p>}
-        </div>
+        <p className="section-foot">
+          {t(
+            selected === 'eq'
+              ? 'player.eq.description'
+              : `player.${selected}Description`,
+          )}
+        </p>
       </section>
+
+      {/* One is turned off where it is; from two on, all of them at once. */}
+      {INSPECTOR_KEYS.filter(isOn).length > 1 && (
+        <div className="card">
+          <button
+            type="button"
+            tabIndex={0}
+            className="cell action-row"
+            onClick={() => {
+              byHand(clearEffects)();
+              // This button is about to go, and the focus with it.
+              document.getElementById(`shape-tab-${selected}`)?.focus();
+            }}
+          >
+            {t('player.shape.allOff')}
+          </button>
+        </div>
+      )}
     </>
   );
 }

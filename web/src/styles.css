@@ -2175,8 +2175,10 @@ button {
   --right: transparent;
 }
 
+/* Its own layer, so the fill is over the thumb and under the label. */
 .tabs-scroller button {
   position: relative;
+  z-index: 1;
   flex: 1 0 auto;
   padding: 0 1.125rem;
   border: 0;
@@ -2186,6 +2188,18 @@ button {
   font-size: 0.9375rem;
   line-height: 1.25rem;
   white-space: nowrap;
+}
+
+/* On, and how strong: the accent, because here the colour is the information.
+   Inside the thumb, which shows round it on the selected tab. */
+.tabs-scroller button::before {
+  content: '';
+  position: absolute;
+  inset: 0.1875rem;
+  z-index: -1;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: var(--full, 0);
 }
 
 .tabs-scroller button[aria-selected='true'] {
@@ -2372,14 +2386,6 @@ button {
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.125rem;
-}
-
-.section-foot p {
-  margin: 0;
-}
-
-.section-foot p + p {
-  margin-top: 0.875rem;
 }
 
 .band {
@@ -2815,6 +2821,25 @@ button {
   width: 100%;
   touch-action: none;
   cursor: grab;
+}
+
+/* While the wave is being read, a bone stands where it will be: BEHIND the
+   canvas, whose panel, wash and playhead are drawn over it. It fades out as
+   the bars fade in, the app's ClipTrimEditor. */
+.editor-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.editor-bone {
+  position: absolute;
+  z-index: -1;
+  transition: opacity 180ms ease-in-out;
+}
+
+.editor-bone.is-leaving {
+  opacity: 0;
 }
 
 /* The zoomed band is a rounded window onto the track, inside the form's

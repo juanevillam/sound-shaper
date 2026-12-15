@@ -1261,13 +1261,12 @@ opens Shape first, so there is always a sheet under his).
   scaled, and they went soft. Only the plate grows; the pad under the finger
   shows a second number drawn large.
 
-**THE GESTURE** (`DjPadGrid`). ONE PAD IS CHOSEN, AND ONLY ONE LOOKS IT
-(Juan, 2026-12-15: "a clear visual indicator"). The lens stands on the pad under
-the finger and glides to the next: that pad grows and turns solid, the ones
-round it draw in, step aside and stay dark, and the PLAYING pad becomes an
-outline until the choosing ends. Letting go picks. Following the finger like the
-Mac's Dock shipped for a day: the neighbours swelled and lit with it, and
-between two pads both looked chosen. THE FIRST MOVE SAYS WHOSE TOUCH IT IS: straight down is the
+**THE GESTURE** (`DjPadGrid`). The pads swell under a finger like the
+Mac's Dock, following it, and letting go picks. ONLY THE PAD IT IS ON TURNS
+SOLID, and it is on top: its neighbours take a little light and no more, and the
+PLAYING pad is an outline while another is being chosen. A lens that stood
+still on one pad, the others drawing in, shipped for an hour (Juan, 2026-12-15:
+"way better how it was before"). THE FIRST MOVE SAYS WHOSE TOUCH IT IS: straight down is the
 sheet's, so it closes from any pad; a finger that rests 110 ms, or sets off any
 other way, opens the lens. A pad hears only what is its own: one reaction writes
 to the dozen pads near the finger, and the readout listens to `store/djHover`,

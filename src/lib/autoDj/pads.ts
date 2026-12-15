@@ -27,15 +27,15 @@ export const HEAD_REST_ALPHA = 0.6;
 export const BRIGHTEST = { dark: 0.47, light: 0.38 };
 
 /**
- * ONE PAD IS CHOSEN, AND ONLY ONE LOOKS IT (Juan, 2026-12-15). The lens used to
- * follow the finger, like the Mac's Dock, so its neighbours swelled and lit
- * with it, and between two pads both looked chosen. Now it stands on the pad
- * under the finger and glides to the next: that one grows and is all but the
- * ink, and the ones around it draw in and step aside, dark. In pads' own sizes.
+ * UNDER THE FINGER the pads swell like the Mac's Dock: the one touched most,
+ * its neighbours less, all of them making room. In pads' own sizes.
+ *
+ * It stood still on one pad for an hour instead, the others drawing in (Juan,
+ * 2026-12-15: "way better how it was before"). What stayed from that: ONLY THE
+ * PAD IT IS ON TURNS SOLID, and it is on top. Its neighbours take a little light
+ * (`BESIDE`), never enough to look chosen; with none, they ran into each other.
  */
-export const LENS = { grow: 0.5, shrink: 0.13, push: 0.2, reach: 2.2 };
-/** From one pad to the next. */
-export const LENS_GLIDE_MS = 110;
+export const LENS = { grow: 0.62, push: 0.34, reach: 2.2 };
 export const LENS_SPRING = { damping: 20, mass: 0.4, stiffness: 320 };
 export const LENS_CLOSE_MS = 240;
 /** Under this the lens is closed. */
@@ -46,28 +46,33 @@ export const REST_MS = { still: 110, scrolling: 180 };
 /** How far it sets off before the move says whose touch it is. */
 export const SET_OFF = 8;
 
-/** How lit by the finger a pad is when it is the one under it. */
+/** The most a neighbour is lit, however near the finger comes to it. */
+const BESIDE = 0.28;
+/** Lit more than this, a pad shows its large number. */
 export const UNDER = 0.4;
 
 /**
  * What one pad is told about a finger: how near it is, 1 under it to 0 at
- * `LENS.reach`, and how far to move out of its way, in points.
+ * `LENS.reach`, how far to move out of its way, in points, and how lit it is:
+ * as far as the lens is open for the pad under the finger.
  */
-export type Touch = { near: number; right: number; down: number };
-export const AWAY: Touch = { near: 0, right: 0, down: 0 };
+export type Touch = { near: number; right: number; down: number; lit: number };
+export const AWAY: Touch = { near: 0, right: 0, down: 0, lit: 0 };
 
-/** How lit the finger makes a pad: the one it is on, and no other. */
-export const touched = (near: number): number => {
+/** The pad at a place on the grid, 0 for none. */
+export function padAt(
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+): number {
   'worklet';
-  const fourth = near * near * near * near;
-  return fourth * fourth;
-};
-
-/** How large a pad is: the one under the finger grows, those by it draw in. */
-export const swollen = (near: number): number => {
-  'worklet';
-  return 1 + LENS.grow * touched(near) - LENS.shrink * 4 * near * (1 - near);
-};
+  const column = Math.floor((px / width) * DJ_COLUMNS);
+  const row = Math.floor((py / height) * DJ_ROWS);
+  return column < 0 || column >= DJ_COLUMNS || row < 0 || row >= DJ_ROWS
+    ? 0
+    : row * DJ_COLUMNS + column + 1;
+}
 
 /**
  * What pad `i` (from 0) is told about a finger at `px`, `py`, with the lens
@@ -94,33 +99,9 @@ export function touchOn(
     near,
     right: right * LENS.push * near,
     down: down * LENS.push * near,
-  };
-}
-
-/** The pad at a place on the grid, 0 for none. */
-export function padAt(
-  px: number,
-  py: number,
-  width: number,
-  height: number,
-): number {
-  'worklet';
-  const column = Math.floor((px / width) * DJ_COLUMNS);
-  const row = Math.floor((py / height) * DJ_ROWS);
-  return column < 0 || column >= DJ_COLUMNS || row < 0 || row >= DJ_ROWS
-    ? 0
-    : row * DJ_COLUMNS + column + 1;
-}
-
-/** The middle of a pad: where the lens stands while it is the one chosen. */
-export function padCentre(
-  id: number,
-  width: number,
-  height: number,
-): { x: number; y: number } {
-  'worklet';
-  return {
-    x: ((((id - 1) % DJ_COLUMNS) + 0.5) * width) / DJ_COLUMNS,
-    y: ((Math.floor((id - 1) / DJ_COLUMNS) + 0.5) * height) / DJ_ROWS,
+    lit:
+      padAt(px, py, width, height) === i + 1
+        ? open
+        : Math.min(BESIDE, near * near * near * near),
   };
 }

@@ -564,6 +564,24 @@ export const setEightD = (level: EffectLevel) => {
   set({ eightD: level });
 };
 
+/**
+ * The Equalizer and the five effects off, all at once. The speed, the pitch and
+ * the Style stay: Original is what puts those back.
+ */
+export const clearEffects = () => {
+  // Every level passed: `apply` leaves alone what it is not given.
+  audioEngine.apply(FLAT, 'off', 'off', 'off', 'off');
+  audioEngine.setEightD('off');
+  set({
+    gains: [...FLAT],
+    echo: 'off',
+    nextRoom: 'off',
+    reverb: 'off',
+    bass: 'off',
+    eightD: 'off',
+  });
+};
+
 // ── Styles: the app's `store/shaper.ts`, on this store ─────────────────
 
 const applyRecipe = ({
@@ -711,8 +729,7 @@ export const setRepeat = (repeat: RepeatMode) => {
  */
 export const resetPlayer = () => {
   release();
-  audioEngine.apply(FLAT, 'off', 'off', 'off', 'off');
-  audioEngine.setEightD('off');
+  clearEffects();
   forgetClips();
   forgetWaveforms();
   forgetMemberSince();
