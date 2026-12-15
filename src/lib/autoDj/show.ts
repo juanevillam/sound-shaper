@@ -76,6 +76,8 @@ export type Cue = {
   seed: number;
   /** Which beat of its phrase sent it: what the rig trades on. */
   step: number;
+  /** Whether one small swell rides it: see `liftAt`. */
+  lifts: boolean;
   /** Seconds until its beat is heard. */
   wait: number;
   /** `bars` only: how loud each band was, 0 to 1, bass first. */
@@ -190,7 +192,7 @@ const pickFrom = (
 /** What a beat gets, one or more figures at once. */
 export type ShowStep = Pick<
   Cue,
-  'figure' | 'strength' | 'flip' | 'seed' | 'step' | 'picture'
+  'figure' | 'strength' | 'flip' | 'seed' | 'step' | 'picture' | 'lifts'
 >;
 
 export function directShow(
@@ -205,8 +207,9 @@ export function directShow(
   const inPhrase = beat - phrase * PHRASE_BEATS;
   const bar = Math.floor(inPhrase / 4);
   const beatOfBar = inPhrase % 4;
-  const step = (figure: Figure, power: number): ShowStep => ({
+  const step = (figure: Figure, power: number, lifts = false): ShowStep => ({
     figure,
+    lifts,
     strength: Math.min(1, power),
     flip: bar % 2 === 1,
     seed: setId * 101 + phrase * 13 + beat,
@@ -217,24 +220,30 @@ export function directShow(
   const sweep = pickFrom(SWEEPS[look?.speed ?? 'original'], setId, phrase);
 
   if (arrival) {
-    return peak ? [step('bloom', 1), step('ring', 1)] : [step('picture', 0.85)];
+    return peak
+      ? [step('bloom', 1), step('ring', 1, true)]
+      : [step('picture', 0.85)];
   }
   // A drop's own first beat of the bar lights the whole grid, softly, under
   // the rig; the rest of it is the rig at full and a sweep every other beat.
   if (peak) {
     const hit = step(rig, 0.95 * ACCENT[beatOfBar]);
-    if (beatOfBar === 0) return [step('bloom', 0.5), hit, step(sweep, 0.8)];
+    if (beatOfBar === 0)
+      return [step('bloom', 0.5), hit, step(sweep, 0.8, bar % 2 === 0)];
     return beatOfBar === 2 ? [hit, step(sweep, 0.6)] : [hit];
   }
   // A build climbs: the chase, harder every bar until the drop.
-  if (rise) return [step('chase', (0.4 + 0.6 * rise) * ACCENT[beatOfBar])];
+  if (rise) {
+    const power = (0.4 + 0.6 * rise) * ACCENT[beatOfBar];
+    return [step('chase', power, inPhrase === 0)];
+  }
   // One calm phrase in four rests on the one and the three.
   if (((phrase % 4) + 4) % 4 === 3) {
     if (beatOfBar === 0) return [step(sweep, 0.5)];
     return beatOfBar === 2 ? [step(rig, 0.3)] : [];
   }
   const hit = step(rig, 0.74 * ACCENT[beatOfBar]);
-  return beatOfBar === 0 ? [hit, step(sweep, 0.66)] : [hit];
+  return beatOfBar === 0 ? [hit, step(sweep, 0.66, bar === 0)] : [hit];
 }
 
 // --- Drawing one ----------------------------------------------------------
@@ -350,6 +359,45 @@ export function lightAt(
   return strength * shade * Math.exp(-band * band);
 }
 
+/** How far round its middle a swell reaches, in pads: about a fingertip. */
+const SWELL = 0.85;
+
+/**
+ * HOW HIGH A CUE LIFTS A PAD, 0 to 1 (`relief.ts`). COLOUR CARRIES THE BEAT AND
+ * SIZE IS THE ACCENT (Juan, 2026-12-15): for one build every light lifted the
+ * pads under it, so a lit column swelled whole and the grid never sat still,
+ * "and it is tiring". Now one swell rides one wave, along the playing pad's own
+ * row or column, or stands on the playing pad itself.
+ */
+export function liftAt(cue: Cue, column: number, row: number): number {
+  'worklet';
+  const { figure, flip, front, lifts, strength } = cue;
+  if (!lifts) return 0;
+  const last = { column: DJ_COLUMNS - 1, row: DJ_ROWS - 1 };
+  // Where its middle is. The same way its light goes, in `lightAt`.
+  let x = cue.column;
+  let y = cue.row;
+  let fade = 1;
+  if (figure === 'across') {
+    x = front / 1.5;
+    if (flip) x = last.column - x;
+  } else if (figure === 'down') {
+    y = flip ? last.row - front : front;
+  } else if (figure === 'diagonal') {
+    const along = front / 0.65 / (last.column + last.row);
+    x = along * last.column;
+    y = (flip ? 1 - along : along) * last.row;
+  } else if (figure === 'rain') {
+    y = front;
+  } else {
+    // The rest leave from the playing pad, or close in on it.
+    fade = Math.exp(-front * 0.36);
+  }
+  const apart = Math.hypot(column - x, row - y) / SWELL;
+  if (apart > 2.4) return 0;
+  return Math.min(1, strength * 1.4) * fade * Math.exp(-apart * apart);
+}
+
 // --- Running it -----------------------------------------------------------
 //
 // What the app's `usePadShow` and the web's `padShow` both do, apart from the
@@ -404,6 +452,7 @@ export const PICKED: Call = {
   steps: [
     {
       figure: 'ring',
+      lifts: true,
       strength: PICK,
       flip: false,
       seed: 0,
@@ -440,6 +489,7 @@ export function cuesOf(
             ...cue,
             front: cue.front - gait.echoes,
             strength: cue.strength * 0.55,
+            lifts: false,
           },
           cue,
         ]
@@ -498,6 +548,20 @@ export function litBy(cues: readonly Cue[], i: number, spin: number): number {
     lit += lightAt(cue, i % DJ_COLUMNS, Math.floor(i / DJ_COLUMNS), spin);
   }
   return lit < 0.01 ? 0 : Math.round(lit * 64) / 64;
+}
+
+/** How high pad `i` (from 0) is lifted, 0 to 1. */
+export function liftBy(cues: readonly Cue[], i: number): number {
+  'worklet';
+  let lift = 0;
+  for (const cue of cues) {
+    if (cue.wait > 0 || !cue.lifts) continue;
+    lift = Math.max(
+      lift,
+      liftAt(cue, i % DJ_COLUMNS, Math.floor(i / DJ_COLUMNS)),
+    );
+  }
+  return lift < 0.01 ? 0 : lift;
 }
 
 /**

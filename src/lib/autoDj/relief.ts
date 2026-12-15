@@ -1,13 +1,13 @@
 // ---------------------------------------------------------------------------
 // AUTO DJ — THE SHOW IN RELIEF (Juan, 2026-12-15: "not only a coloured grid but
-// a 3D one", with the sizes moving as they do under a finger). Light is also
-// HEIGHT. It lifts the grid like a hill under a sheet: the pads on the hill
-// have more room and fill it, the ones at its foot are squeezed, and all of
-// them tilt a little with the slope they are on.
+// a 3D one", with the sizes moving as they do under a finger). What lifts the
+// grid is `liftBy` in `show.ts`: one small swell now and then, never every
+// light. It is a hill under a sheet: the pads on it have more room and fill it,
+// the ones at its foot are squeezed, and they tilt a little with the slope.
 //
 // THE GRID STRETCHES, AND THE PADS ONLY FILL IT. What moves are the lines
 // between the pads, away from whatever is high, and a pad is as large as the
-// room between its own. So however hard it is lit, no pad runs into the next.
+// room between its own. So however hard it is lifted, no pad runs into the next.
 // Sizing each pad by the light on it was tried first: pads beside each other
 // collided, and measured against their neighbours instead, a lit block had
 // nothing to be larger than. Two pads that touch only at a CORNER share no
@@ -20,18 +20,18 @@ import { DJ_COLUMNS } from './setLibrary';
 
 /** How fast a pad rises and settles, in seconds: a hit, then a landing. */
 const RISE_S = 0.022;
-const FALL_S = 0.085;
+const FALL_S = 0.06;
 /**
  * How hard a slope pushes the line on it, and the furthest it ever goes, in
  * pads: a gentle slope still shows, and the steepest leaves a number its room.
  */
-const STRETCH = 1.1;
-const FURTHEST = 0.21;
+const STRETCH = 0.7;
+const FURTHEST = 0.18;
 /**
- * The hill is the light spread over the pads round it, and some of the light
- * as it fell: all spread, pads lit one in two would be flat.
+ * How much of the lift is spread over the pads round it: enough to soften it,
+ * and no more, or half the grid moves with one swell.
  */
-const SPREAD = 0.6;
+const SPREAD = 0.2;
 /** What any height adds, so a grid lit all at once still breathes. */
 const BREATH = 0.04;
 /** The furthest the grid's own edge goes out, in pads. */
@@ -63,10 +63,10 @@ export const LEVEL: Relief = {
   tiltY: 0,
 };
 
-/** A pad's height `dt` seconds on, with this much light on it. */
-export function moveHeight(height: number, lit: number, dt: number): number {
+/** A pad's height `dt` seconds on, lifted this much: `liftBy` in `show.ts`. */
+export function moveHeight(height: number, lift: number, dt: number): number {
   'worklet';
-  const to = Math.min(1, lit);
+  const to = Math.min(1, lift);
   const next =
     height +
     (to - height) * (1 - Math.exp(-dt / (to > height ? RISE_S : FALL_S)));

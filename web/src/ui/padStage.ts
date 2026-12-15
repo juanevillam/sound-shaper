@@ -22,6 +22,7 @@ import {
   cuesOf,
   KICK,
   kickOf,
+  liftBy,
   litBy,
   moveCues,
   moveSpin,
@@ -94,7 +95,7 @@ export const padStage = (grid: HTMLElement) => {
   let cues: Cue[] = [];
   let spin = 0;
   let kicks: Kick[] = [];
-  /** How far the light has lifted each pad: see `relief.ts`. */
+  /** How far each pad is lifted: see `liftAt` in `show.ts`, and `relief.ts`. */
   let heights: number[] = pads.map(() => 0);
   let reliefs: Relief[] | null = null;
   let active = -1;
@@ -166,7 +167,7 @@ export const padStage = (grid: HTMLElement) => {
   /** Draw a frame, `dt` on from the last. True while the pads still move. */
   const draw = (dt: number): boolean => {
     const lit = pads.map((_, i) => (cues.length ? litBy(cues, i, spin) : 0));
-    heights = heights.map((was, i) => moveHeight(was, lit[i], dt));
+    heights = heights.map((was, i) => moveHeight(was, liftBy(cues, i), dt));
     reliefs = reliefsOf(heights, active);
     for (let i = 0; i < pads.length; i += 1)
       write(i, touchOn(i, x, y, open, width, height) ?? AWAY, lit[i]);

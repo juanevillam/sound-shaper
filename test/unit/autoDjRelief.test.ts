@@ -87,11 +87,7 @@ describe('the relief', () => {
     expect(crest.tiltY).toBeCloseTo(0);
   });
 
-  it('swells the middle of a lit block, and pads lit one in two', () => {
-    const block = grid((c, r) =>
-      c >= 2 && c <= 4 && r >= 3 && r <= 5 ? 1 : 0,
-    );
-    expect(reliefOf(block, 31).wide).toBeGreaterThan(1.2);
+  it('swells pads lifted one in two', () => {
     const checker = grid((c, r) => (c + r) % 2);
     expect(reliefOf(checker, 32).tall).toBeLessThan(0.8);
     expect(reliefOf(checker, 31).tall).toBeGreaterThan(1.2);

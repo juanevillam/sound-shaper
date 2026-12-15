@@ -21,6 +21,7 @@ import {
   cuesOf,
   KICK,
   kickOf,
+  liftBy,
   litBy,
   LOOK_MS,
   moveCues,
@@ -46,9 +47,9 @@ import { usePlayerStore } from '@/store/player';
 // UI thread. Where the beat is not certain nothing is lit at all.
 //
 // THE GRID IS LIT ONCE A FRAME, here, and each pad is told only its own light,
-// and only when it changes. Cues overlap, they never replace each other. The
-// light is also how high the grid stands (`lib/autoDj/relief.ts`), so a pad is
-// told that too, and goes on moving for a moment after its light is out.
+// and only when it changes. Cues overlap, they never replace each other. A
+// few of them lift the grid as well (`lib/autoDj/relief.ts`), so a pad is told
+// how it stands too, and goes on moving for a moment after its light is out.
 //
 // WHAT WAS TURNED DOWN ON THE WAY HERE (Juan, 2026-12-15): light on every
 // sound (the grid was always lit), one ring every eight bars (too seldom), the
@@ -107,7 +108,8 @@ export function usePadShow({
       for (let i = 0; i < lights.length; i += 1) {
         const lit = next.length ? litBy(next, i, spin.value) : 0;
         if (lights[i].value !== lit) lights[i].value = lit;
-        high.push(moveHeight(heights.value[i] ?? 0, lit, passed));
+        const lift = next.length ? liftBy(next, i) : 0;
+        high.push(moveHeight(heights.value[i] ?? 0, lift, passed));
       }
       heights.value = high;
       const stands = reliefsOf(high, at.value);

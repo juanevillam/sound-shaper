@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import { type DjStage } from '../../src/lib/autoDj/director';
 import { restState, type DjState } from '../../src/lib/autoDj/plan';
+import { moveHeight, reliefsOf } from '../../src/lib/autoDj/relief';
 import { DJ_COLUMNS, DJ_ROWS } from '../../src/lib/autoDj/setLibrary';
 import {
   addCues,
   cuesOf,
   directShow,
   lightAt,
+  liftBy,
   litBy,
   moveCues,
   originOf,
@@ -156,6 +158,7 @@ describe('lightAt', () => {
     flip: false,
     seed: 4,
     step: 2,
+    lifts: true,
     wait: 0,
     levels: [1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2],
     picture: 1,
@@ -276,5 +279,77 @@ describe('the show, run', () => {
       ({ atS }) => Math.abs(atS / 0.5 - Math.round(atS / 0.5)) * 0.5,
     );
     expect(off.filter(o => o <= 0.04).length / off.length).toBeGreaterThan(0.8);
+  });
+});
+
+// Juan, 2026-12-15: every light lifted its pads once, "and it is tiring".
+describe('the swell', () => {
+  /** The whole song, a frame at a time: how many pads change size in each. */
+  const watch = (setId: number, look: DjState = restState()) => {
+    const from = originOf(setId, 374, 490);
+    let cues: Cue[] = [];
+    let heights = Array<number>(70).fill(0);
+    let at = -0.01;
+    let due = nextPulse(stage, at, 1);
+    const sized: { at: number; peak: boolean; pads: number; most: number }[] =
+      [];
+    for (let t = 0; t < stage.endS; t += 1 / 60) {
+      if (due && due.atS <= t) {
+        const steps = directShow(setId, look, due);
+        const call = { steps, loud: 1, levels: [], wait: 0 };
+        if (steps.length) cues = addCues(cues, cuesOf(call, look, from), false);
+        at = due.atS + 0.01;
+        due = nextPulse(stage, at, 1);
+      }
+      cues = moveCues(cues, 1 / 60);
+      heights = heights.map((was, i) =>
+        moveHeight(was, liftBy(cues, i), 1 / 60),
+      );
+      const all = reliefsOf(heights, setId - 1);
+      const sizes = (all ?? []).map(r => Math.max(r.wide, r.tall));
+      sized.push({
+        at: t,
+        peak: stage.sections.some(
+          part => part.kind === 'peak' && part.startS <= t && part.endS > t,
+        ),
+        pads: sizes.filter(size => size > 1.08).length,
+        most: Math.max(1, ...sizes),
+      });
+    }
+    return sized;
+  };
+
+  it('is a few pads at a time, and most of the time none', () => {
+    for (let id = 1; id <= 70; id += 1) {
+      const frames = watch(id);
+      expect(Math.max(...frames.map(f => f.pads))).toBeLessThanOrEqual(8);
+      const moving = frames.filter(f => f.pads > 0);
+      expect(moving.length / frames.length).toBeLessThan(0.2);
+      const mean = moving.reduce((sum, f) => sum + f.pads, 0) / moving.length;
+      expect(mean).toBeLessThan(4.5);
+      // Rare, not gone: every four bars, but for one calm phrase in four.
+      const still = frames.reduce(
+        ({ longest, since }, f) =>
+          f.pads
+            ? { longest, since: f.at }
+            : { longest: Math.max(longest, f.at - since), since },
+        { longest: 0, since: 0 },
+      );
+      expect(still.longest).toBeLessThan(17);
+      expect(Math.max(...frames.map(f => f.most))).toBeGreaterThan(1.2);
+    }
+  });
+
+  it('never rides the rig: a lit column only changes colour', () => {
+    for (let id = 1; id <= 70; id += 1) {
+      for (let at = -0.01; ; ) {
+        const next = nextPulse(stage, at, 1);
+        if (!next) break;
+        const lifting = directShow(id, restState(), next).filter(s => s.lifts);
+        expect(lifting.length).toBeLessThanOrEqual(1);
+        if (lifting.length) expect(next.beat % 4).toBe(0);
+        at = next.atS + 0.01;
+      }
+    }
   });
 });
