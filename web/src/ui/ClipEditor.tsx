@@ -53,8 +53,8 @@ const BONE_LEVEL = 0.18;
 const PALETTES = {
   dark: {
     ink: '245 245 245',
-    accent: '10 132 255',
-    playhead: '#ff453a',
+    accent: '0 145 255',
+    playhead: '#ff4245',
     panel: 'rgb(255 255 255 / 0.075)',
     muted: 'rgb(235 235 245 / 0.6)',
     halo: 'rgb(22 22 22 / 0.6)',
@@ -62,8 +62,8 @@ const PALETTES = {
   },
   light: {
     ink: '0 0 0',
-    accent: '0 122 255',
-    playhead: '#ff3b30',
+    accent: '0 136 255',
+    playhead: '#ff383c',
     panel: 'rgb(0 0 0 / 0.05)',
     muted: 'rgb(60 60 67 / 0.6)',
     halo: 'rgb(242 242 247 / 0.6)',

@@ -74,9 +74,15 @@ iOS draws it.
 
 **Controls are iOS 26's, measured on a real `Form` (iOS 27.2, 2026-12-15):**
 row dividers are 1px in `separatorColor` and inset to the content on both
-sides; the switch is 63 × 28 with a 37 × 24 capsule knob; a slider's knob is
-the same capsule; a segmented control is a capsule with a lighter selected
-pill. **Titles take no `letter-spacing`**: `system-ui` already draws SF's own
+sides; the switch is 63 × 28 with a 37 × 24 capsule knob; a slider is a 6px
+track with the same capsule, in a 61px row; a segmented control is a capsule
+with a lighter selected pill and both labels in full ink. A grouped row is 52
+high with its content 20 in, and cards stand 35 apart, or 58 with a header
+between. A section header is 17/22 semibold in `--muted`; only a header that
+carries its control's value (`.has-value`, Shape's Equalizer and Playback
+Speed) stays 13 regular, as `shaper.tsx` draws it.
+System colors are iOS 26's: blue `#0091FF` dark / `#0088FF` light, red
+`#FF4245` / `#FF383C`. **Titles take no `letter-spacing`**: `system-ui` already draws SF's own
 tracking in the browser (within 0.2% of UIKit's widths), so any extra makes the
 web tighter than the app.
 

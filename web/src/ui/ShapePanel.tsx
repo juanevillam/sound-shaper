@@ -248,7 +248,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
       </div>
 
       <section data-dj-section="eq">
-        <h3 className="section-head split">
+        <h3 className="section-head split has-value">
           <span>{t('player.eq.title')}</span>
           {eqActive && (
             <span className="head-value is-active">{formatSignedDb(eqDb)}</span>
@@ -289,7 +289,7 @@ export function ShapeForm({ covered = false }: { covered?: boolean }) {
       </section>
 
       <section data-dj-section="speed">
-        <h3 className="section-head split">
+        <h3 className="section-head split has-value">
           <span>{t('player.speed')}</span>
           <span className={rate !== 1 ? 'head-value is-active' : 'head-value'}>
             {rateLabel(rate, locale)}
