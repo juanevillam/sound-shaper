@@ -6,6 +6,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import Svg, {
   Circle,
   Defs,
+  Line,
   LinearGradient,
   Path,
   Stop,
@@ -32,9 +33,10 @@ import {
  * STUDIO PARAMETER SCOPES (iOS) — Equalizer, Echo, Reverb, Bass Boost, 8D and
  * Next Room, over one shared `LiveWave`.
  *
- * - THE ONLY LINE A SCOPE DRAWS IS ITS OWN CURVE. Each used to carry a bottom
- *   border, a zero line and band gridlines as well, and with the Form's
- *   separators that stacked up as rows of horizontal lines (Juan, 2026-12-15).
+ * - A SCOPE DRAWS ITS OWN CURVE AND NO OTHER LINE. Each used to carry a zero
+ *   line and band gridlines as well, which stacked up with the dividers as
+ *   rows of horizontal lines (Juan, 2026-12-15). The one divider under it is
+ *   `LiveWave`'s.
  * - Every trace stays within `[LINE_PAD_Y, SCOPE_HEIGHT - LINE_PAD_Y]`, clear
  *   of the controls above and below it.
  * - Spring glide (`useGlide`) — ONE motion per change. An "edit wake" used
@@ -60,10 +62,12 @@ export const SCOPE_BLEED_X = 20;
 const WAVE_OVERSCAN_X = 14;
 const SVG_HEIGHT = SCOPE_HEIGHT + BLEED_TOP;
 /**
- * Where every area fill and the live wave end. Nothing is drawn there: the
- * fills fade out into it.
+ * Where every area fill and the live wave end: on the divider, faded to
+ * exactly zero. They once stopped at 1%, which is a visible edge.
  */
 const FILL_BOTTOM_Y = SCOPE_HEIGHT - 1;
+/** iOS's own separator on a dark sheet's card, sampled off this Form. */
+const SHEET_SEPARATOR_DARK = '#404043';
 
 const NYQUIST = 24000;
 const F_LO = 40;
@@ -324,8 +328,9 @@ function ScopeBox({
  * watch when moving between effects. `ScopeRowIos` mounts this once, under
  * whichever scope is shown, and it never unmounts with them.
  *
- * Fill only, fading to nothing at its base: a stroke ran along the bottom as
- * one more horizontal line, and a flat fill ended in a hard edge there.
+ * The wave is fill only, fading to nothing at its base. THE DIVIDER UNDER THE
+ * GRAPH IS HERE TOO, for the same reason: one line that never moves on a tab
+ * switch. Taking it away was tried, and the graph read as cut off.
  */
 export function LiveWave({
   playing,
@@ -370,6 +375,16 @@ export function LiveWave({
             </LinearGradient>
           </Defs>
           {d ? <Path d={d} fill={`url(#${fillId})`} /> : null}
+          <Line
+            x1={-SCOPE_BLEED_X}
+            x2={width + SCOPE_BLEED_X}
+            y1={SCOPE_HEIGHT - 0.5}
+            y2={SCOPE_HEIGHT - 0.5}
+            stroke={
+              scheme === 'dark' ? SHEET_SEPARATOR_DARK : colors.listSeparator
+            }
+            strokeWidth={1}
+          />
         </>
       )}
     </ScopeBox>
@@ -535,7 +550,6 @@ export function EqScope({
   );
 
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
-  const midStopOpacity = isDark ? 0.015 : 0.01;
 
   return (
     <ScopeBox width={width}>
@@ -571,7 +585,7 @@ export function EqScope({
                 <Stop
                   offset="50%"
                   stopColor={colors.onSurface}
-                  stopOpacity={midStopOpacity}
+                  stopOpacity={0}
                 />
                 <Stop
                   offset="100%"
@@ -647,7 +661,6 @@ export function EchoScope({
   const decay = echoDecayRate(fb, rippleAmt);
 
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
-  const midStopOpacity = isDark ? 0.015 : 0.01;
 
   return (
     <ScopeBox width={width}>
@@ -685,7 +698,7 @@ export function EchoScope({
                 <Stop
                   offset="100%"
                   stopColor={colors.onSurface}
-                  stopOpacity={midStopOpacity}
+                  stopOpacity={0}
                 />
               </LinearGradient>
             </Defs>
@@ -754,7 +767,6 @@ export function NextRoomScope({
   const fillId = useSvgId('room-fill');
 
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
-  const midStopOpacity = isDark ? 0.015 : 0.01;
 
   return (
     <ScopeBox width={width}>
@@ -792,7 +804,7 @@ export function NextRoomScope({
                 <Stop
                   offset="100%"
                   stopColor={colors.onSurface}
-                  stopOpacity={midStopOpacity}
+                  stopOpacity={0}
                 />
               </LinearGradient>
             </Defs>
@@ -855,7 +867,6 @@ export function ReverbScope({
   const fillId = useSvgId('reverb-fill');
 
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
-  const midStopOpacity = isDark ? 0.015 : 0.01;
 
   return (
     <ScopeBox width={width}>
@@ -917,7 +928,7 @@ export function ReverbScope({
                 <Stop
                   offset="100%"
                   stopColor={colors.onSurface}
-                  stopOpacity={midStopOpacity}
+                  stopOpacity={0}
                 />
               </LinearGradient>
             </Defs>
@@ -984,7 +995,6 @@ export function BassBoostScope({
   const fillId = useSvgId('bass-fill');
 
   const edgeStopOpacity = isDark ? 0.14 : 0.08;
-  const midStopOpacity = isDark ? 0.015 : 0.01;
 
   return (
     <ScopeBox width={width}>
@@ -1020,7 +1030,7 @@ export function BassBoostScope({
                 <Stop
                   offset="100%"
                   stopColor={colors.onSurface}
-                  stopOpacity={midStopOpacity}
+                  stopOpacity={0}
                 />
               </LinearGradient>
             </Defs>

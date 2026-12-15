@@ -1176,10 +1176,12 @@ control, and the sheet is four cards (the EQ's is the one tall enough to scroll)
   segmented `Picker`, which cannot scroll.
   **DIVIDERS SEPARATE CONTROLS, AND EACH SCOPE DRAWS ONE LINE** (Juan,
   2026-12-15: "many horizontal lines, kind of messy"). The Form's separators
-  stand under Presets and between the five sliders; removing those was tried
-  and left too much white space. The tabs, the scope and an effect's levels
-  have none, and a scope draws its own curve and nothing else: the bottom
-  border, the zero line and the band gridlines are gone.
+  stand under Presets and between the five sliders, and one line closes the
+  bottom of the graph on every tab. Removing either was tried: the sliders
+  were left with too much white space, and the graph looked cut off. The tabs
+  and an effect's levels have none, and a scope draws its own curve and
+  nothing else: the zero line and the band gridlines are gone. Every fill
+  fades to exactly 0 at that line; 1% left a visible edge.
   **ONE LIVE WAVE BEHIND EVERY TAB.** `LiveWave` is mounted once by
   `ScopeRowIos`, under whichever scope is shown. Each scope owned one before,
   so every tab switch threw it away and grew another from zero.
