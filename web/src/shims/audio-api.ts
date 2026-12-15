@@ -9,8 +9,12 @@ export type AudioParam = globalThis.AudioParam;
 export type AudioBuffer = globalThis.AudioBuffer;
 export type BiquadFilterNode = globalThis.BiquadFilterNode;
 export type ConvolverNode = globalThis.ConvolverNode;
-export type GainNode = globalThis.GainNode;
+export type OscillatorNode = globalThis.OscillatorNode;
+export type StereoPannerNode = globalThis.StereoPannerNode;
 export type WaveShaperNode = globalThis.WaveShaperNode;
+
+export const GainNode = globalThis.GainNode;
+export type GainNode = globalThis.GainNode;
 
 export const AudioContext = globalThis.AudioContext;
 export type AudioContext = globalThis.AudioContext;
