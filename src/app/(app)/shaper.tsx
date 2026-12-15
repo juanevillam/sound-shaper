@@ -371,15 +371,9 @@ function ShaperSheetScreen() {
   const eqSliderRow = (i: number) => {
     const band = EQ_BANDS[i];
     return (
-      // No dividers between the bands: five tracks are already five lines.
-      <HStack
-        key={band.hz}
-        spacing={12}
-        modifiers={[
-          listRowSeparator('hidden', 'bottom'),
-          ...(i > 0 ? [listRowSeparator('hidden', 'top')] : []),
-        ]}
-      >
+      // The Form's own divider stands between the bands: without one, the gap
+      // a slider needs read as too much white space (Juan, 2026-12-15).
+      <HStack key={band.hz} spacing={12}>
         <SwiftUIText
           modifiers={[
             font({ textStyle: 'footnote' }),
