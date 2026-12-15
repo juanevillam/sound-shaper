@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 
 import {
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,18 +11,23 @@ import {
 
 import { RNHostView, VStack } from '@expo/ui/swift-ui';
 import { frame, offset } from '@expo/ui/swift-ui/modifiers';
-import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 
-import { useAppTheme, withAlpha } from '@/core';
+import { useAppTheme } from '@/core';
 import type { ShapeEffect } from '@/lib/shapeEffects';
-import { SquashPressable } from '@/ui';
 
 import { SCOPE_BLEED_X, SCOPE_HEIGHT } from './ShapeScopesIos';
 
 // ---------------------------------------------------------------------------
-// THE SHAPE SHEET'S INSPECTOR (Juan picked it, 2026-12-14): a row of five
-// tiles — Equalizer, Echo, Reverb, Bass Boost, Next Room — over ONE card that
-// shows whichever tile is selected, at a height that never changes. It
+// THE SHAPE SHEET'S INSPECTOR (Juan picked it, 2026-12-14): a bar of
+// tabs — Equalizer, Echo, Reverb, Bass Boost, 8D, Next Room — over the
+// selected one's rows, in one card. It
 // replaced three rejected layouts: one long Form of every control (too much
 // scrolling), a sheet per effect (too many sheets, each too big for one
 // control) and accordions (opened and closed constantly, and every fold
@@ -54,16 +60,12 @@ export const cellWidthOf = (scopeWidth: number): number =>
  */
 export function ScopeRowIos({
   width,
-  swapKey,
   children,
 }: {
   width: number;
-  /** Changes when a different scope is shown; the new one fades in. */
-  swapKey?: string;
   children: ReactElement;
 }) {
   const hostWidth = width + SCOPE_BLEED_X * 2;
-  const reduceMotion = useReducedMotion();
   return (
     <VStack
       modifiers={[
@@ -87,14 +89,7 @@ export function ScopeRowIos({
             collapsable={false}
             style={{ width: hostWidth, height: SCOPE_HEIGHT }}
           >
-            {/* A tile switch fades the new scope in, in step with the
-              native card's own animation — the cut read as "blocks". */}
-            <Animated.View
-              key={swapKey}
-              entering={reduceMotion ? undefined : FadeIn.duration(250)}
-            >
-              {children}
-            </Animated.View>
+            {children}
           </View>
         </RNHostView>
       </VStack>
@@ -115,31 +110,31 @@ export const INSPECTOR_KEYS: readonly InspectorKey[] = [
   'nextRoom',
 ];
 
-/** The strip's box — stated, so the native row never waits on a measurement. */
-export const TILE_STRIP_HEIGHT = 54;
-/**
- * A TILE IS A FIXED WIDTH AND THE STRIP SCROLLS (Juan, 2026-12-15). Six tiles
- * divided the card between them, 49pt each on a 393pt iPhone, so "Medium"
- * filled its tile edge to edge and a seventh effect would have had nowhere to
- * go. At this width the strip shows four and a half on that screen, and the
- * half is what says it scrolls — Photos' Adjust strip does the same.
- */
-const TILE_WIDTH = 68;
-const TILE_GAP = 8;
-const TILE_RADIUS = 10;
+/** The bar's box — stated, so the native row never waits on a measurement. */
+export const TILE_STRIP_HEIGHT = 32;
+/** A tab's label inset, each side, and the gap the thumb leaves the track. */
+const TAB_PADDING_X = 12;
+const TRACK_INSET = 2;
 
 /**
- * A TILE SAYS ITS STATE IN WORDS — its name, and under it the value the card
- * would show: an effect's level, the Equalizer's preset (or its peak in dB
- * when shaped by hand). Words, not a drawn gauge: level bars and a sparkline
- * read as decoration and the sparkline repeated the curve the card already
- * draws (Juan, 2026-12-14). The value is muted at the tile's default and in
- * ink otherwise, so the tiles that are doing something stand out.
+ * THE INSPECTOR'S TABS ARE A SEGMENTED CONTROL THAT SCROLLS (Juan,
+ * 2026-12-15). They were square tiles — a name over a value — and he read
+ * them as something to work out rather than as tabs; the Off/Low/Medium/High
+ * control under them already speaks the language he understood. So they are
+ * that control's shape: a grey track, one raised thumb that slides to the
+ * selected tab, labels sized to their text. Unlike `Picker('segmented')` the
+ * track scrolls, because more effects are coming and six already crowd a
+ * 393pt card (Spanish worse). A native segmented Picker cannot scroll and
+ * cannot mark which effects are on, which is why this one is RN.
+ *
+ * WHICH EFFECTS ARE ON is a dot beside the label, out of the layout so it
+ * never shifts a tab. Muting the labels of the ones that are off was tried
+ * and read as DISABLED tabs, and every label of the control below is ink.
+ * The selected tab's value is in the section header.
  */
 export type Tile = {
   key: InspectorKey;
   label: string;
-  value: string;
   /** Away from its default: an effect on, a curve that is not flat. */
   on: boolean;
   /** Spoken: the full name and its state ("Reverb, Medium"). */
@@ -147,14 +142,11 @@ export type Tile = {
 };
 
 /**
- * THE TILES IN ONE HOST — one bridged view per native row is the ceiling
- * (docs/standards.md), so the strip is a single RN sub-layout: a horizontal
- * `ScrollView` that bleeds to the card's edges and starts its tiles at the
- * cell's inset, so a scrolled tile passes under the edge rather than being
- * cut 20pt inside it. Tiles SQUASH, the house press for tiles; the selected
- * one takes a filled ground, the way a segmented control's thumb does, in
- * ink rather than accent. A selection made elsewhere (DJ Juan) scrolls its
- * tile into view.
+ * THE TABS IN ONE HOST — one bridged view per native row is the ceiling
+ * (docs/standards.md), so the bar is a single RN sub-layout: a horizontal
+ * `ScrollView` inside the track, which is one whole capsule the width of
+ * the cell: the tabs scroll through it rather than carrying it off the edge. A selection made
+ * elsewhere (DJ Juan) slides the thumb and scrolls its tab into view.
  */
 export function ShapeTilesIos({
   tiles,
@@ -165,106 +157,167 @@ export function ShapeTilesIos({
   tiles: readonly Tile[];
   selected: InspectorKey;
   onSelect: (key: InspectorKey) => void;
-  /** The CARD's width — the strip bleeds through the cell's insets. */
+  /** The cell's content width. */
   width: number;
 }) {
   const { colors, scheme } = useAppTheme();
   const isDark = scheme === 'dark';
-  const ink = colors.onSurface;
+  const reduceMotion = useReducedMotion();
   const scroller = useRef<ScrollView>(null);
   const offsetX = useRef(0);
+  const [boxes, setBoxes] = useState<Record<string, { x: number; w: number }>>(
+    {},
+  );
+  const thumbX = useSharedValue(0);
+  const thumbW = useSharedValue(0);
+  const placed = useRef(false);
 
+  const box = boxes[selected];
   useEffect(() => {
-    const index = tiles.findIndex(tile => tile.key === selected);
-    if (index < 0) return;
-    const left = index * (TILE_WIDTH + TILE_GAP);
-    const right = left + TILE_WIDTH + SCOPE_BLEED_X * 2;
-    const visible = offsetX.current;
-    if (left < visible) {
-      scroller.current?.scrollTo({ x: left, animated: true });
-    } else if (right > visible + width) {
-      scroller.current?.scrollTo({ x: right - width, animated: true });
+    if (!box) return;
+    // The first placement lands; every later one slides, as a segmented
+    // control's thumb does.
+    if (!placed.current || reduceMotion) {
+      thumbX.value = box.x;
+      thumbW.value = box.w;
+      placed.current = true;
+    } else {
+      thumbX.value = withTiming(box.x, THUMB_TIMING);
+      thumbW.value = withTiming(box.w, THUMB_TIMING);
     }
-    // Tiles change their values constantly; only a new selection scrolls.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, width]);
+    const left = box.x;
+    const right = box.x + box.w + TRACK_INSET * 2;
+    if (left < offsetX.current) {
+      scroller.current?.scrollTo({ x: Math.max(0, left - 8), animated: true });
+    } else if (right > offsetX.current + width) {
+      scroller.current?.scrollTo({ x: right - width + 8, animated: true });
+    }
+  }, [box, reduceMotion, thumbW, thumbX, width]);
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: thumbX.value }],
+    width: thumbW.value,
+  }));
+
+  // Apple's segmented control: tertiarySystemFill track, a white thumb in
+  // light and systemGray2-dark in dark.
+  const track = isDark ? 'rgba(118,118,128,0.24)' : 'rgba(118,118,128,0.12)';
+  const thumb = isDark ? '#636366' : '#FFFFFF';
 
   return (
-    <ScrollView
-      ref={scroller}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      onScroll={event => {
-        offsetX.current = event.nativeEvent.contentOffset.x;
-      }}
-      scrollEventThrottle={32}
-      style={{ width, height: TILE_STRIP_HEIGHT }}
-      contentContainerStyle={styles.strip}
-    >
-      {tiles.map(tile => {
-        const on = tile.key === selected;
-        return (
-          <SquashPressable
-            key={tile.key}
-            onPress={() => onSelect(tile.key)}
-            accessibilityLabel={tile.a11yLabel}
-            accessibilityState={{ selected: on }}
-            style={{ width: TILE_WIDTH }}
-          >
-            <View
-              style={[
-                styles.tile,
-                {
-                  height: TILE_STRIP_HEIGHT,
-                  backgroundColor: withAlpha(
-                    colors.onSurface,
-                    on ? (isDark ? 0.2 : 0.12) : isDark ? 0.07 : 0.045,
-                  ),
-                },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.tileLabel,
-                  { color: ink, fontWeight: on ? '600' : '400' },
-                ]}
+    <View style={[styles.track, { width, backgroundColor: track }]}>
+      <ScrollView
+        ref={scroller}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        onScroll={event => {
+          offsetX.current = event.nativeEvent.contentOffset.x;
+        }}
+        scrollEventThrottle={32}
+        style={{ width, height: TILE_STRIP_HEIGHT }}
+        contentContainerStyle={{ minWidth: width }}
+      >
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.thumb,
+              { backgroundColor: thumb },
+              !isDark && styles.thumbShadow,
+              thumbStyle,
+            ]}
+          />
+          {tiles.map(tile => {
+            const on = tile.key === selected;
+            return (
+              <Pressable
+                key={tile.key}
+                onPress={() => onSelect(tile.key)}
+                accessibilityRole="tab"
+                accessibilityLabel={tile.a11yLabel}
+                accessibilityState={{ selected: on }}
+                onLayout={event => {
+                  const { x, width: w } = event.nativeEvent.layout;
+                  setBoxes(prev =>
+                    prev[tile.key]?.x === x && prev[tile.key]?.w === w
+                      ? prev
+                      : { ...prev, [tile.key]: { x, w } },
+                  );
+                }}
+                style={styles.tab}
               >
-                {tile.label}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.tileValue,
-                  { color: tile.on ? ink : colors.onSurfaceMuted },
-                ]}
-              >
-                {tile.value}
-              </Text>
-            </View>
-          </SquashPressable>
-        );
-      })}
-    </ScrollView>
+                <View>
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.tabLabel,
+                      {
+                        color: colors.onSurface,
+                        fontWeight: on ? '600' : '400',
+                      },
+                    ]}
+                  >
+                    {tile.label}
+                  </Text>
+                  {tile.on ? (
+                    <View
+                      style={[
+                        styles.dot,
+                        { backgroundColor: colors.onSurface },
+                      ]}
+                    />
+                  ) : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
+const THUMB_TIMING = { duration: 250, easing: Easing.out(Easing.cubic) };
+
 const styles = StyleSheet.create({
-  strip: {
-    flexDirection: 'row',
-    gap: TILE_GAP,
-    paddingHorizontal: SCOPE_BLEED_X,
+  track: {
+    height: TILE_STRIP_HEIGHT,
+    borderRadius: TILE_STRIP_HEIGHT / 2,
+    overflow: 'hidden',
   },
-  tile: {
-    borderRadius: TILE_RADIUS,
-    borderCurve: 'continuous',
+  tabs: {
+    flexDirection: 'row',
+    flexGrow: 1,
+    height: TILE_STRIP_HEIGHT,
+    padding: TRACK_INSET,
+  },
+  dot: {
+    position: 'absolute',
+    top: 2,
+    right: -6,
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+  },
+  thumb: {
+    position: 'absolute',
+    top: TRACK_INSET,
+    left: 0,
+    height: TILE_STRIP_HEIGHT - TRACK_INSET * 2,
+    borderRadius: (TILE_STRIP_HEIGHT - TRACK_INSET * 2) / 2,
+  },
+  thumbShadow: {
+    shadowColor: '#000',
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  tab: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 2,
-    paddingHorizontal: 4,
+    paddingHorizontal: TAB_PADDING_X,
   },
-  tileLabel: { fontSize: 13, lineHeight: 18 },
-  // Footnote over Caption 1 — named rungs (13/18, 12/16). Caption 2 was
-  // forced by six tiles sharing the card; a fixed tile has room again.
-  tileValue: { fontSize: 12, lineHeight: 16 },
+  // Apple's segmented label: 13pt, semibold when selected.
+  tabLabel: { fontSize: 13, lineHeight: 18 },
 });

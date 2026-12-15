@@ -1152,7 +1152,7 @@ Slowed under other names, so they are not listed twice.
 
 **THE SHAPE SHEET IS AN INSPECTOR, AND IT DOES NOT MOVE** (Juan picked it
 from three mockups, 2026-12-14). Shape stays the one parent surface for every
-control, and the sheet is four cards that fit one iPhone screen:
+control, and the sheet is four cards (the EQ's is the one tall enough to scroll):
 
 - **Style** — a menu Picker (the Presets row's idiom): Original plus Slowed,
   Ultra Slowed, Sped Up. **Intensity** (Low,
@@ -1160,39 +1160,35 @@ control, and the sheet is four cards that fit one iPhone screen:
   first stood there always, disabled under Original, and Juan rejected that:
   a greyed-out row of levels is clutter, and the one row it adds is the cost.
 - **Playback Speed + Preserve Pitch** in one card, the value in the header.
-- **The inspector** — six tiles (EQ, Echo, Reverb, Bass, 8D, Room), each saying
-  its state in words under its name (the level; the EQ's preset, or its peak
-  in dB when shaped by hand), muted at the default and in ink otherwise.
-  Drawn gauges were tried first — three level bars, and a five-dot sparkline
-  for the EQ — and rejected by Juan: decoration, and the sparkline repeated
-  the curve the card draws. Under the tiles is ONE card for the selected tile: its live
-  scope, its control, and a description held to a two-line minimum. An
-  effect's control is a segmented Off/Low/Medium/High; the Equalizer's is
-  five native `Slider`s, one per band (whole dB, value beside each), with the
-  Presets menu under them, so its card is the tall one. The header names the
-  tile and its value. VoiceOver gets the tiles as selected/unselected buttons.
-  `components/player/ShapeInspectorIos.tsx`.
-  **THE CURVE IS NOT A CONTROL ANY MORE** (Juan, 2026-12-15). It was dragged
-  point by point, and a vertical drag inside a sheet is the sheet's own
-  gesture: up scrolled it, down closed it. A horizontal slider cannot compete
-  with either. The points on the curve were the drag handles and went with it.
-  **THE TILES ARE A FIXED 68pt AND THE STRIP SCROLLS** (same day). Six tiles
-  sharing the card left "Medium" filling its tile edge to edge and nowhere for
-  a seventh effect; the strip bleeds to the card's edges and shows four and a
-  half tiles on a 393pt iPhone, the half saying it scrolls. A selection made
-  by DJ Juan scrolls its tile into view.
-  **CHANGES OF SHAPE ANIMATE** (same day): the Intensity row and the card's
-  content take SwiftUI's `animation(Animation.smooth)` keyed on what changed,
-  and the RN scope crossfades on a tile switch (`ScopeRowIos`'s `swapKey`).
-  Apple animates a grouped list's rows in and out; stepping them read as
-  "blocks".
+- **The inspector** — six tabs (EQ, Echo, Reverb, Bass, 8D, Room), then the
+  selected one's rows; the section header names it and says its value, and the
+  footer says what it does. `components/player/ShapeInspectorIos.tsx`.
+  **THE TABS ARE A SEGMENTED CONTROL THAT SCROLLS** (Juan, 2026-12-15): one
+  capsule track, a sliding thumb, a dot on each effect that is on. Square
+  tiles (a name over its value) came first and he could not tell what they
+  were; drawn gauges before them read as decoration. Every label is full ink —
+  muting the effects that are off read as disabled tabs. RN rather than a
+  segmented `Picker`, which can neither scroll nor carry the dot.
+  **THE DIVIDERS ARE THE FORM'S OWN.** The scope shares a row with its first
+  control (Presets for the EQ, Off/Low/Medium/High for an effect) and every
+  EQ band is a row, so iOS draws each separator. Stacking them in one cell is
+  what made the sheet look crowded next to how it began.
+  **THE EQ CURVE IS NOT A CONTROL.** It was dragged point by point, and a
+  vertical drag inside a sheet is the sheet's own gesture: up scrolled it,
+  down closed it. The bands are five native `Slider`s in whole dB.
+  **A TAB SWITCH DOES NOT ANIMATE.** A SwiftUI `animation` on the card shipped
+  for an hour: it slid the rows and grew the "Flat" label in letter by letter,
+  and nothing else in the app moves that way. Only the Intensity row animates,
+  as Settings reveals a row under a switch.
+  **A SCOPE MOVES ONCE PER CHANGE.** An "edit wake" lifted a paused scope to
+  its playing pose for 650 ms after every change and dropped it back, so each
+  level switch went one way and then the other. A scope's pose follows Play
+  alone; traced frame by frame, Room's line now only ever moves one way.
   **The scope's host keeps ONE stable child view and swaps what is inside
   it**: in a sheet `RNHostView` binds its touch handler to its first child
-  once, on appear, so swapping that child on a tile switch left it bound to
-  a dead view — the scope stopped drawing and the EQ drag (since removed)
-  died.
+  once, on appear, so swapping that child left the new scope undrawn.
 - **DJ Juan** — still here until it gets its own surface. While it mixes, the
-  inspector shows the tile it is moving; the native auto-scroll that did that
+  inspector shows the tab it is moving; the native auto-scroll that did that
   job (`scrollSheetSection`) is deleted with nothing left to scroll.
 
 Rejected on the way, so nobody rebuilds them: one long Form of every control
