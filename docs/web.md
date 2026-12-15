@@ -60,6 +60,26 @@ drifts.
   Firebase Auth/Firestore untouched (Firestore caches library metadata in
   IndexedDB via `persistentLocalCache`).
 
+## Matching iOS: corners, type and controls
+
+**Corners are Apple's continuous curve, never a plain arc**: write Apple's own
+radius times the scale, always with the curve —
+`border-radius: calc(1.625rem * var(--corner-scale)); corner-shape: var(--corner-curve);`.
+The pair (1.44, `superellipse(1.64)`) was fitted to CoreGraphics' `.continuous`
+path (within 0.6% of the radius); the `squircle` keyword at the same radius is
+far too square. Browsers without `corner-shape` (Safari before 27.3) get the
+plain arc at the plain radius. Circles, pills and corners under 8px stay round.
+A one-row `.card` or a lone `.action-group` button stays a round capsule, as
+iOS draws it.
+
+**Controls are iOS 26's, measured on a real `Form` (iOS 27.2, 2026-12-15):**
+row dividers are 1px in `separatorColor` and inset to the content on both
+sides; the switch is 63 × 28 with a 37 × 24 capsule knob; a slider's knob is
+the same capsule; a segmented control is a capsule with a lighter selected
+pill. **Titles take no `letter-spacing`**: `system-ui` already draws SF's own
+tracking in the browser (within 0.2% of UIKit's widths), so any extra makes the
+web tighter than the app.
+
 ## Security in a public repo
 
 The same model as the app: nothing secret is in the client.
