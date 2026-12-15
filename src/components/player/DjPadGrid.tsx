@@ -36,6 +36,7 @@ import {
   UNDER,
   type Touch,
 } from '@/lib/autoDj/pads';
+import { LEVEL, PERSPECTIVE, type Relief } from '@/lib/autoDj/relief';
 import {
   DJ_COLUMNS,
   DJ_FAMILIES,
@@ -87,6 +88,8 @@ const Pad = memo(function Pad({
   kick,
   light,
   onPick,
+  relief,
+  room,
   set,
   state,
   touch,
@@ -98,6 +101,10 @@ const Pad = memo(function Pad({
   light: SharedValue<number>;
   /** The beat's jump: the playing pad's, and a still one for the rest. */
   kick: SharedValue<number>;
+  /** How it stands on the show: `lib/autoDj/relief.ts`. */
+  relief: SharedValue<Relief>;
+  /** The whole grid's size, which a move is a share of. */
+  room: SharedValue<{ width: number; height: number }>;
   touch: SharedValue<Touch>;
   onPick: (id: number) => void;
 }) {
@@ -115,7 +122,11 @@ const Pad = memo(function Pad({
   // drawn at (Juan, twice, 2026-12-15). The pad only MOVES, in whole pixels;
   // the one under the finger shows a second number, drawn at the larger size.
   const placeStyle = useAnimatedStyle(() => {
-    const { down, lit, near, right } = touch.value;
+    const { lit, near } = touch.value;
+    const right =
+      touch.value.right + (relief.value.right * room.value.width) / DJ_COLUMNS;
+    const down =
+      touch.value.down + (relief.value.down * room.value.height) / DJ_ROWS;
     return {
       transform: [
         { translateX: Math.round(right * PIXELS) / PIXELS },
@@ -129,9 +140,19 @@ const Pad = memo(function Pad({
           : 0,
     };
   });
-  const plateStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + kick.value + LENS.grow * touch.value.near }],
-  }));
+  const plateStyle = useAnimatedStyle(() => {
+    const { tall, tiltX, tiltY, wide } = relief.value;
+    const more = kick.value + LENS.grow * touch.value.near;
+    return {
+      transform: [
+        { perspective: PERSPECTIVE },
+        { rotateX: `${tiltX}deg` },
+        { rotateY: `${tiltY}deg` },
+        { scaleX: wide + more },
+        { scaleY: tall + more },
+      ],
+    };
+  });
   const numberStyle = useAnimatedStyle(() => ({
     opacity: touch.value.lit > UNDER ? 0 : 1,
   }));
@@ -155,45 +176,49 @@ const Pad = memo(function Pad({
       onAccessibilityTap={() => onPick(set.id)}
       style={[cellOf(set.id), placeStyle]}
     >
-      <Animated.View
-        style={[
-          styles.pad,
-          {
-            // Opaque, so a swollen pad covers its neighbours.
-            backgroundColor: on ? colors.onSurface : colors.sheet,
-            borderColor:
-              state === 'kept'
-                ? colors.onSurface
-                : state === 'next'
-                  ? colors.onSurfaceMuted
-                  : 'transparent',
-          },
-          plateStyle,
-        ]}
-      >
-        {on ? null : (
-          <>
-            <View
-              style={[
-                styles.fill,
-                {
-                  backgroundColor: withAlpha(
-                    colors.onSurface,
-                    padFill(set.heat),
-                  ),
-                },
-              ]}
-            />
-            <Animated.View
-              style={[
-                styles.fill,
-                { backgroundColor: colors.onSurface },
-                lightStyle,
-              ]}
-            />
-          </>
-        )}
-      </Animated.View>
+      {/* A layer of its own, flat: tilted beside the number, half the plate
+          came nearer than it and cut the digits. */}
+      <View collapsable={false} style={styles.ground}>
+        <Animated.View
+          style={[
+            styles.pad,
+            {
+              // Opaque, so a swollen pad covers its neighbours.
+              backgroundColor: on ? colors.onSurface : colors.sheet,
+              borderColor:
+                state === 'kept'
+                  ? colors.onSurface
+                  : state === 'next'
+                    ? colors.onSurfaceMuted
+                    : 'transparent',
+            },
+            plateStyle,
+          ]}
+        >
+          {on ? null : (
+            <>
+              <View
+                style={[
+                  styles.fill,
+                  {
+                    backgroundColor: withAlpha(
+                      colors.onSurface,
+                      padFill(set.heat),
+                    ),
+                  },
+                ]}
+              />
+              <Animated.View
+                style={[
+                  styles.fill,
+                  { backgroundColor: colors.onSurface },
+                  lightStyle,
+                ]}
+              />
+            </>
+          )}
+        </Animated.View>
+      </View>
       <View style={styles.numbers}>
         <Animated.Text
           allowFontScaling={false}
@@ -290,6 +315,8 @@ export function DjPadGrid({
   );
   const [lights] = useState(() => DJ_SETS.map(() => makeMutable(0)));
   const [touches] = useState(() => DJ_SETS.map(() => makeMutable(AWAY)));
+  const [reliefs] = useState(() => DJ_SETS.map(() => makeMutable(LEVEL)));
+  const room = useSharedValue({ width: 1, height: 1 });
   const kick = usePadShow({
     active,
     box,
@@ -297,6 +324,7 @@ export function DjPadGrid({
     live: cursor === null && !reduceMotion,
     picks,
     playing: playing && !choosing,
+    reliefs,
     stage,
   });
   const still = useSharedValue(0);
@@ -421,6 +449,8 @@ export function DjPadGrid({
           key={set.id}
           kick={set.id === active ? kick : still}
           light={lights[set.id - 1]}
+          relief={reliefs[set.id - 1]}
+          room={room}
           touch={touches[set.id - 1]}
           onPick={onPick}
           set={set}
@@ -435,7 +465,20 @@ export function DjPadGrid({
           }
         />
       )),
-    [active, choosing, cursor, kick, lights, lit, next, onPick, still, touches],
+    [
+      active,
+      choosing,
+      cursor,
+      kick,
+      lights,
+      lit,
+      next,
+      onPick,
+      reliefs,
+      room,
+      still,
+      touches,
+    ],
   );
 
   return (
@@ -446,7 +489,9 @@ export function DjPadGrid({
         onLayout={({ nativeEvent: { layout } }) => {
           width.value = layout.width;
           height.value = layout.height;
-          setBox({ width: layout.width, height: layout.height });
+          const size = { width: layout.width, height: layout.height };
+          room.value = size;
+          setBox(size);
         }}
       >
         {pads}
@@ -476,6 +521,7 @@ const styles = StyleSheet.create({
   },
   // Out over the pad's border too, and clipped to its corner.
   fill: { bottom: -1, left: -1, position: 'absolute', right: -1, top: -1 },
+  ground: { flex: 1 },
   pad: {
     ...CONTINUOUS_CURVE,
     alignItems: 'center',

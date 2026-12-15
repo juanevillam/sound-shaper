@@ -10,6 +10,14 @@ import {
 } from '@app/lib/autoDj/pads';
 import type { DjState } from '@app/lib/autoDj/plan';
 import {
+  LEVEL,
+  moveHeight,
+  PERSPECTIVE,
+  reliefsOf,
+  type Relief,
+} from '@app/lib/autoDj/relief';
+import { DJ_COLUMNS, DJ_ROWS } from '@app/lib/autoDj/setLibrary';
+import {
   addCues,
   cuesOf,
   KICK,
@@ -50,7 +58,7 @@ const kickAt = ({ sinceS, size }: Kick): number => {
 };
 
 /**
- * THE 70 PADS, MOVED AND LIT BY ONE LOOP — the app's `DjPadGrid` reaction and
+ * THE 70 PADS, MOVED, LIT AND RAISED BY ONE LOOP — the app's `DjPadGrid` reaction and
  * `usePadShow` frame callback in one. It runs only while something is going on,
  * works on the elements themselves (React renders no pad), and writes a style
  * only when it has changed: a pad that is told nothing costs nothing.
@@ -63,8 +71,8 @@ export const padStage = (grid: HTMLElement) => {
   }));
   const wrote = pads.map(() => ({
     place: '',
-    over: false,
-    scale: '',
+    level: '',
+    shape: '',
     light: '',
     grown: false,
   }));
@@ -86,6 +94,9 @@ export const padStage = (grid: HTMLElement) => {
   let cues: Cue[] = [];
   let spin = 0;
   let kicks: Kick[] = [];
+  /** How far the light has lifted each pad: see `relief.ts`. */
+  let heights: number[] = pads.map(() => 0);
+  let reliefs: Relief[] | null = null;
   let active = -1;
 
   let width = 1;
@@ -100,25 +111,41 @@ export const padStage = (grid: HTMLElement) => {
     const { cell, light, plate } = pads[i];
     const had = wrote[i];
     const pixels = window.devicePixelRatio || 1;
-    const right = Math.round(touch.right * pixels) / pixels;
-    const down = Math.round(touch.down * pixels) / pixels;
-    const place = touch.near ? `translate(${right}px, ${down}px)` : '';
+    const relief = reliefs?.[i] ?? LEVEL;
+    const whole = (px: number) => Math.round(px * pixels) / pixels;
+    const right = whole(touch.right + (relief.right * width) / DJ_COLUMNS);
+    const down = whole(touch.down + (relief.down * height) / DJ_ROWS);
+    const place = right || down ? `translate(${right}px, ${down}px)` : '';
     const over = touch.lit > UNDER;
-    if (had.place !== place || had.over !== over) {
-      had.over = over;
+    const level = touch.near
+      ? String(2 + Math.round(touch.near * 20) + (over ? 20 : 0))
+      : '';
+    if (had.place !== place) {
       had.place = place;
       cell.style.transform = place;
-      cell.style.zIndex = touch.near
-        ? String(2 + Math.round(touch.near * 20) + (touch.lit > UNDER ? 20 : 0))
-        : '';
     }
-    const jump =
-      i === active ? Math.max(0, ...kicks.map(kick => kickAt(kick))) : 0;
-    const size = 1 + jump + LENS.grow * touch.near;
-    const scale = size === 1 ? '' : `scale(${size.toFixed(4)})`;
-    if (had.scale !== scale) {
-      had.scale = scale;
-      plate.style.transform = scale;
+    if (had.level !== level) {
+      had.level = level;
+      cell.style.zIndex = level;
+    }
+    // The plate alone swells and tilts: its number would go soft.
+    const more =
+      (i === active ? Math.max(0, ...kicks.map(kick => kickAt(kick))) : 0) +
+      LENS.grow * touch.near;
+    const wide = relief.wide + more;
+    const tall = relief.tall + more;
+    const tilts = Math.abs(relief.tiltX) + Math.abs(relief.tiltY) > 0.2;
+    const shape =
+      wide === 1 && tall === 1 && !tilts
+        ? ''
+        : `${
+            tilts
+              ? `perspective(${PERSPECTIVE}px) rotateX(${relief.tiltX.toFixed(1)}deg) rotateY(${relief.tiltY.toFixed(1)}deg) `
+              : ''
+          }scale(${wide.toFixed(3)}, ${tall.toFixed(3)})`;
+    if (had.shape !== shape) {
+      had.shape = shape;
+      plate.style.transform = shape;
     }
     const most = BRIGHTEST[scheme];
     const opacity = Math.min(1, Math.min(most, lit * most) + touch.lit).toFixed(
@@ -129,20 +156,21 @@ export const padStage = (grid: HTMLElement) => {
       light.style.opacity = opacity;
     }
     // The one under the pointer shows its number drawn large.
-    const grown = touch.lit > UNDER;
+    const grown = over;
     if (had.grown !== grown) {
       had.grown = grown;
       cell.toggleAttribute('data-grown', grown);
     }
   };
 
-  const draw = () => {
+  /** Draw a frame, `dt` on from the last. True while the pads still move. */
+  const draw = (dt: number): boolean => {
+    const lit = pads.map((_, i) => (cues.length ? litBy(cues, i, spin) : 0));
+    heights = heights.map((was, i) => moveHeight(was, lit[i], dt));
+    reliefs = reliefsOf(heights, active);
     for (let i = 0; i < pads.length; i += 1)
-      write(
-        i,
-        touchOn(i, x, y, open, width, height) ?? AWAY,
-        cues.length ? litBy(cues, i, spin) : 0,
-      );
+      write(i, touchOn(i, x, y, open, width, height) ?? AWAY, lit[i]);
+    return reliefs !== null;
   };
 
   const moveLens = (dt: number) => {
@@ -182,8 +210,9 @@ export const padStage = (grid: HTMLElement) => {
     }
     for (const kick of kicks) kick.sinceS += passed;
     kicks = kicks.filter(k => k.sinceS * 1000 < KICK.upMs + KICK.downMs);
-    draw();
+    const moving = draw(passed);
     const going =
+      moving ||
       cues.length ||
       kicks.length ||
       closing ||

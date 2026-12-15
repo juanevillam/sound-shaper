@@ -1277,6 +1277,17 @@ place on every beat, and a sweep on the bar; both change every four bars, a
 build climbs, a drop lights the grid. Only the playing pad stays lit. The whole
 grid flashes once a bar at most, for photosensitive people.
 
+**THE LIGHT IS ALSO HEIGHT** (`lib/autoDj/relief.ts`; Juan, 2026-12-15: "not
+only colored … but a 3D colored tile grid animation"). Light lifts the grid like
+a hill under a sheet: lit pads fill the room they get, the ones beside them are
+squeezed, and all tilt up to 11° with the slope. THE LINES BETWEEN PADS MOVE AND
+THE PADS FILL THE ROOM, so neighbours never overlap. Sizing each pad by its own
+light was tried first and they collided. Where two lit pads meet corner to
+corner the sideways push gives way. The playing pad is never the hole. The
+numbers move with their pad, and never scale or tilt. On iOS the plate needs a
+layer of its own (`styles.ground`): tilted beside the number, it came nearer
+than the number and cut the digits.
+
 **ON THE BEAT IS MEASURED, NOT HOPED FOR.** Two halves:
 
 - `analysis.ts` settles the grid on 6 ms frames and marks each bar `sure` or
@@ -1298,7 +1309,7 @@ Sound / All Sounds, 14pt between the blocks, and 77 sets.
 
 **WHAT BOTH PLATFORMS DRAW IS SHARED, AND HAS NO PLATFORM IN IT** (2026-12-15):
 the scopes' curves, poses and fades (`lib/shapeScopes.ts`), the pads and their
-lens (`lib/autoDj/pads.ts`), and the show, run included (`lib/autoDj/show.ts`).
+lens (`lib/autoDj/pads.ts`), their relief (`lib/autoDj/relief.ts`), and the show, run included (`lib/autoDj/show.ts`).
 iOS and the web each only stroke and move what those say. Change a number
 there, never in a component.
 

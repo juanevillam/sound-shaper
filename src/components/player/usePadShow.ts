@@ -15,6 +15,7 @@ import { scheduleOnUI } from 'react-native-worklets';
 import { sampleAudio } from '@/lib/analyser';
 import { audioEngine } from '@/lib/audioEngine';
 import type { DjStage } from '@/lib/autoDj/director';
+import { LEVEL, moveHeight, reliefsOf, type Relief } from '@/lib/autoDj/relief';
 import {
   addCues,
   cuesOf,
@@ -45,7 +46,9 @@ import { usePlayerStore } from '@/store/player';
 // UI thread. Where the beat is not certain nothing is lit at all.
 //
 // THE GRID IS LIT ONCE A FRAME, here, and each pad is told only its own light,
-// and only when it changes. Cues overlap, they never replace each other.
+// and only when it changes. Cues overlap, they never replace each other. The
+// light is also how high the grid stands (`lib/autoDj/relief.ts`), so a pad is
+// told that too, and goes on moving for a moment after its light is out.
 //
 // WHAT WAS TURNED DOWN ON THE WAY HERE (Juan, 2026-12-15): light on every
 // sound (the grid was always lit), one ring every eight bars (too seldom), the
@@ -61,6 +64,7 @@ export function usePadShow({
   live,
   picks,
   playing,
+  reliefs,
   stage,
 }: {
   /** The playing pad. */
@@ -73,44 +77,59 @@ export function usePadShow({
   /** Counts the taps, so the same pad picked again answers again. */
   picks: number;
   playing: boolean;
+  /** One a pad, written here: how it stands. */
+  reliefs: readonly SharedValue<Relief>[];
   stage: DjStage | null;
 }): SharedValue<number> {
   const cues = useSharedValue<Cue[]>([]);
   const dark = useSharedValue(true);
   const spin = useSharedValue(0);
+  const heights = useSharedValue<number[]>([]);
+  const at = useSharedValue(-1);
+  useEffect(() => {
+    at.value = (active ?? 0) - 1;
+  }, [active, at]);
   const kick = useSharedValue(0);
   const shown = live && active !== null && box !== null;
 
   const onFrame = useCallback(
     ({ timeSincePreviousFrame }: FrameInfo) => {
       'worklet';
-      if (!cues.value.length) {
-        if (!dark.value) {
-          dark.value = true;
-          for (const light of lights) light.value = 0;
-        }
-        return;
-      }
+      if (!cues.value.length && dark.value) return;
       const passed = (timeSincePreviousFrame ?? 16) / 1000;
-      spin.value = moveSpin(spin.value, cues.value, passed);
-      const next = moveCues(cues.value, passed);
-      cues.value = next;
-      dark.value = false;
+      let next: Cue[] = [];
+      if (cues.value.length) {
+        spin.value = moveSpin(spin.value, cues.value, passed);
+        next = moveCues(cues.value, passed);
+        cues.value = next;
+      }
+      const high: number[] = [];
       for (let i = 0; i < lights.length; i += 1) {
-        const lit = litBy(next, i, spin.value);
+        const lit = next.length ? litBy(next, i, spin.value) : 0;
         if (lights[i].value !== lit) lights[i].value = lit;
+        high.push(moveHeight(heights.value[i] ?? 0, lit, passed));
+      }
+      heights.value = high;
+      const stands = reliefsOf(high, at.value);
+      dark.value = !next.length && !stands;
+      for (let i = 0; i < reliefs.length; i += 1) {
+        const relief = stands ? stands[i] : LEVEL;
+        // LEVEL is one object: a pad that stays flat is told nothing.
+        if (reliefs[i].value !== relief) reliefs[i].value = relief;
       }
     },
-    [cues, dark, lights, spin],
+    [at, cues, dark, heights, lights, reliefs, spin],
   );
   const clock = useFrameCallback(onFrame, false);
   useEffect(() => {
     clock.setActive(shown);
     if (!shown) {
       cues.value = [];
+      heights.value = [];
       for (const light of lights) light.value = 0;
+      for (const relief of reliefs) relief.value = LEVEL;
     }
-  }, [clock, cues, lights, shown]);
+  }, [clock, cues, heights, lights, reliefs, shown]);
 
   const from = useRef<Origin>({ column: 0, row: 0, wide: 1, tall: 1 });
   if (active !== null && box) {
