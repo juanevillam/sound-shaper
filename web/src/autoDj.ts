@@ -12,15 +12,18 @@ import {
   type DjReport,
   type DjStage,
 } from '@app/lib/autoDj/director';
-import type { ActiveAutoDjMode, DjSpeed, DjState } from '@app/lib/autoDj/plan';
+import type { ActiveAutoDjMode, DjState } from '@app/lib/autoDj/plan';
 import { pickSet } from '@app/lib/autoDj/setLibrary';
 
 import { djFx, preloadDjFx } from './djFx';
+import { openEar, playingPosition } from './heard';
 import type { Sound } from './library';
 import {
   applyGains,
   cueSound,
+  leaveStyle,
   playerState,
+  restoreStyle,
   seek,
   setBass,
   setEcho,
@@ -31,6 +34,7 @@ import {
   setReverb,
   subscribePlayer,
   toggle,
+  type PlayerState,
 } from './player';
 
 /**
@@ -42,7 +46,7 @@ import {
 
 // ── The state ──────────────────────────────────────────────────────────────
 
-type Snapshot = Omit<DjState, 'speed'>;
+type Snapshot = Omit<DjState, 'speed'> & Pick<PlayerState, 'style'>;
 
 export type AutoDjState = {
   on: boolean;
@@ -52,11 +56,12 @@ export type AutoDjState = {
   /** The set that is playing (or about to), null until the first one. */
   setId: number | null;
   stage: DjStage | null;
-  /** The edit the speed belongs to right now. */
-  speed: DjSpeed;
+  /** What the set is doing, or is about to: what his screen prints. */
+  look: DjState | null;
   /** Sounds read so far, out of `total` in the library. */
   ready: number;
   total: number;
+  /** The person's own shape, from before he took over. */
   snapshot: Snapshot | null;
 };
 
@@ -64,7 +69,7 @@ const IDLE = {
   on: false,
   status: 'idle' as const,
   stage: null,
-  speed: 'original' as const,
+  look: null,
   ready: 0,
   total: 0,
   snapshot: null,
@@ -105,8 +110,17 @@ export const playDjSet = (id: number) => {
     onPick?.(id);
     return;
   }
-  const { gains, nextRoom, echo, reverb, bass, eightD, rate, keepPitch } =
-    playerState();
+  const {
+    gains,
+    nextRoom,
+    echo,
+    reverb,
+    bass,
+    eightD,
+    rate,
+    keepPitch,
+    style,
+  } = playerState();
   setDj({
     on: true,
     setId: id,
@@ -120,8 +134,12 @@ export const playDjSet = (id: number) => {
       eightD,
       rate,
       keepPitch,
+      style,
     },
   });
+  // He moves the speed and the pitch from here on, so the sound is no longer
+  // the Style's recipe. Giving the shape back gives its name back too.
+  leaveStyle();
 };
 
 /** Play one he has not played lately, and say which. */
@@ -145,27 +163,41 @@ const applyShape = (patch: Partial<DjState>) => {
   if (reverb !== undefined && reverb !== now.reverb) setReverb(reverb);
   if (bass !== undefined && bass !== now.bass) setBass(bass);
   if (eightD !== undefined && eightD !== now.eightD) setEightD(eightD);
-  if (rate !== undefined && rate !== now.rate) setRate(rate);
   if (keepPitch !== undefined && keepPitch !== now.keepPitch)
     setKeepPitch(keepPitch);
+  // After the pitch: see `keepGoing` in player.ts.
+  if (rate !== undefined && rate !== now.rate) setRate(rate);
+};
+
+/** Off, and the person's own shape given back. */
+export const stopAutoDj = () => {
+  const { snapshot } = dj;
+  setDj(IDLE);
+  if (!snapshot) return;
+  applyShape(snapshot);
+  restoreStyle(snapshot.style);
 };
 
 /**
- * Off. From his own Stop the shape goes back (`restore`); from any other
- * control the person has taken the controls back, and the sound stays where
- * it is — snapping it back under their hand would undo the move just made.
+ * HOW A SHAPE CONTROL IS MOVED BY HAND, as the app's `useShapeHand`.
+ *
+ * `byHand`: any control takes the shape back from the DJ. He stops, and the
+ * person's own shape comes back with the move made on top of it: that shape is
+ * what the sheet was showing all along.
+ *
+ * `ownedByStyle`: a control a Style owns, the speed and the pitch, takes the
+ * Style away. The add-ons stack on a Style and never do.
  */
-export const stopAutoDj = ({ restore }: { restore: boolean }) => {
-  const { snapshot } = dj;
-  setDj(IDLE);
-  if (restore && snapshot) applyShape(snapshot);
-};
-
-/** A control moved by hand: the DJ lets go, the move stands. */
 export const byHand =
   <A extends unknown[]>(action: (...args: A) => void) =>
   (...args: A) => {
-    if (dj.on) stopAutoDj({ restore: false });
+    if (dj.on) stopAutoDj();
+    action(...args);
+  };
+export const ownedByStyle =
+  <A extends unknown[]>(action: (...args: A) => void) =>
+  (...args: A) => {
+    leaveStyle();
     action(...args);
   };
 
@@ -177,7 +209,7 @@ export const byHand =
  * resamples to its context's rate. Each sound is fetched once, then its map
  * — small JSON — is kept in localStorage.
  */
-const MAP_KEY = 'soundshaper.songmap.v2.';
+const MAP_KEY = 'soundshaper.songmap.v4.';
 const memory = new Map<string, Promise<SongMap | null>>();
 
 /**
@@ -207,6 +239,7 @@ const readCached = (soundId: string): SongMap | null => {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SongMap;
     return parsed.version === 3 &&
+      Array.isArray(parsed.sure) &&
       Array.isArray(parsed.bars) &&
       Array.isArray(parsed.bass) &&
       Array.isArray(parsed.bright)
@@ -215,6 +248,31 @@ const readCached = (soundId: string): SongMap | null => {
   } catch {
     return null;
   }
+};
+
+/**
+ * THE iPHONE'S LEAD-IN, in samples at the analysis rate. Its decoder keeps the
+ * silence an mp3 begins with and a browser drops it, so the same song starts
+ * 51 ms later there, and the analysis, which walks it in fixed steps, read
+ * another tempo or another first bar for one song in four. Given this start,
+ * 28 of the 29 songs compared agree with the app (2026-12-15), and so does the
+ * mix made from them. Found by trying: one sample more and only 26 do.
+ */
+const LEAD_IN = 563;
+
+const analyzeAsTheApp = (samples: Float32Array): SongMap | null => {
+  const led = new Float32Array(LEAD_IN + samples.length);
+  led.set(samples, LEAD_IN);
+  const map = analyzeSamples(led, ANALYSIS_SAMPLE_RATE);
+  const leadS = LEAD_IN / ANALYSIS_SAMPLE_RATE;
+  return (
+    map && {
+      ...map,
+      // Back to this browser's own time.
+      firstBarS: map.bpm > 0 ? map.firstBarS - leadS : 0,
+      durationS: map.durationS - leadS,
+    }
+  );
 };
 
 const compute = async (sound: Sound): Promise<SongMap | null> => {
@@ -229,10 +287,10 @@ const compute = async (sound: Sound): Promise<SongMap | null> => {
     1,
     ANALYSIS_SAMPLE_RATE,
   ).decodeAudioData(bytes);
-  return analyzeSamples(buffer.getChannelData(0), buffer.sampleRate);
+  return analyzeAsTheApp(buffer.getChannelData(0));
 };
 
-const getSongMap = (sound: Sound): Promise<SongMap | null> => {
+export const getSongMap = (sound: Sound): Promise<SongMap | null> => {
   const inFlight = memory.get(sound.id);
   if (inFlight) return inFlight;
   const promise = compute(sound).catch(() => null);
@@ -277,12 +335,32 @@ export const forgetSongMap = (soundId: string) => {
 
 // ── The decks ──────────────────────────────────────────────────────────────
 
+/**
+ * HIS HAND FOLLOWS THE MUSIC, NOT `currentTime`, which can be most of a second
+ * from it (`heard.ts`): a drop's filter opened off the drop. `shift` is how far
+ * apart the two were when last known. Learning it may put the place back a
+ * little, and back is a scrub to the director, so it waits there instead.
+ */
+let place = { key: '', shift: 0, atS: 0 };
+const onDeck = (s: PlayerState): PlayerState => {
+  const key = `${s.loadNonce}:${s.seekNonce}`;
+  if (place.key !== key) place = { key, shift: 0, atS: -Infinity };
+  const really = playingPosition();
+  if (really !== null) place.shift = s.position - really;
+  const atS = s.position - place.shift;
+  const back = place.atS - atS;
+  place.atS = back > 0 && back < 1 ? place.atS : atS;
+  return { ...s, position: place.atS };
+};
+
+// Every call into the player is made late: the two modules import each other,
+// so whichever loads second does not have the other's functions yet.
 const deck: Deck<Sound> = {
-  state: playerState,
+  state: () => onDeck(playerState()),
   subscribe: listener => {
-    let previous = playerState();
+    let previous = onDeck(playerState());
     const unsubscribe = subscribePlayer(() => {
-      const now = playerState();
+      const now = onDeck(playerState());
       const before = previous;
       previous = now;
       listener(now, before);
@@ -299,10 +377,10 @@ const deck: Deck<Sound> = {
     if (loaded) seek(0);
     if (!playing) void toggle();
   },
-  seek,
+  seek: seconds => seek(seconds),
   cue: (sound, atS) => void cueSound(sound, atS),
   apply: applyShape,
-  shape: playerState,
+  shape: () => playerState(),
   setLevelDb: (db, rampS) => audioEngine.setLevelDb(db, rampS),
   fadeInNextLoad: seconds => audioEngine.fadeInNextLoad(seconds),
   fx: { preload: preloadDjFx, play: djFx.play, stopAll: djFx.stopAll },
@@ -311,9 +389,7 @@ const deck: Deck<Sound> = {
 const report: DjReport = {
   status: status => setDj({ status }),
   progress: (ready, total) => setDj({ ready, total }),
-  speed: speed => {
-    if (dj.speed !== speed) setDj({ speed });
-  },
+  look: look => setDj({ look }),
   stage: stage => {
     if (stage) {
       remember(stage.setId);
@@ -329,11 +405,13 @@ export const useAutoDjDirector = () => {
   useEffect(() => {
     const { setId } = dj;
     if (!on || setId === null) return;
+    const closeEar = openEar();
     const director = runDirector({ deck, mode, setId, report });
     onPick = director.playSet;
     return () => {
       onPick = null;
       director.stop(!dj.on);
+      closeEar();
     };
   }, [on, mode]);
   // Signing out (unmounting) leaves nothing on.

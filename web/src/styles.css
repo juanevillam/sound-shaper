@@ -32,6 +32,10 @@
   --faint: rgb(235 235 245 / 0.3);
   --track: rgb(120 120 128 / 0.36);
   --segment: rgb(105 105 111);
+  /* A segmented control's capsule and its thumb, measured on a sheet's card. */
+  --segments: rgb(118 118 128 / 0.24);
+  --tab-thumb: #636366;
+  --segment-thumb: rgb(217 217 225 / 0.333);
   --switch-on: #30d158;
   --destructive: #ff4245;
   --accent: rgb(0 145 255);
@@ -113,6 +117,9 @@
   --faint: rgb(60 60 67 / 0.3);
   --track: rgb(120 120 128 / 0.2);
   --segment: #fff;
+  --segments: rgb(118 118 128 / 0.12);
+  --tab-thumb: #fff;
+  --segment-thumb: #fff;
   --switch-on: #34c759;
   --destructive: #ff383c;
   --accent: rgb(0 136 255);
@@ -2079,7 +2086,7 @@ button {
 /* A header that carries its control's value is the app's own small one
    (shaper.tsx valueHeader: footnote, regular). */
 .section-head.has-value {
-  margin-block: 0 0.5rem;
+  margin-block: -0.5625rem 0.5625rem;
   font-size: 0.8125rem;
   line-height: 1.125rem;
   font-weight: 400;
@@ -2096,192 +2103,215 @@ button {
   color: var(--ink);
 }
 
-.picker-meta {
-  flex: none;
-  margin-left: -0.375rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .cell-value.is-tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* Studio parameter scopes (Equalizer, Echo, Next Room) — standardized 38px
-   height, one-shot ink/wash entrance, and Play/Pause motion. */
+/* ── The Shape sheet's inspector ── */
+
+/* The graph: 64 tall to the line that closes it, the app's SCOPE_HEIGHT. The
+   live wave and the curve over it are two pictures in one place. */
 .scope {
   position: relative;
-  height: 2.375rem;
-  overflow: hidden;
+  height: 4rem;
+  margin-top: 0.9375rem;
   border-bottom: 1px solid var(--separator);
 }
 
 .scope svg {
-  display: block;
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
-  height: 100%;
+  height: 4rem;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.scope-spectrum {
-  fill: rgb(var(--fg) / 0.08);
-  stroke: rgb(var(--fg) / 0.17);
-  stroke-width: 0.75;
-}
-
-:root[data-theme='light'] .scope-spectrum {
-  fill: rgb(0 0 0 / 0.045);
-  stroke: rgb(0 0 0 / 0.11);
-}
-
-.scope-grid {
-  stroke: var(--separator);
-  stroke-width: 0.75;
-  stroke-dasharray: 1.5 2;
-}
-
-.scope-zero {
-  stroke: var(--separator);
-  stroke-width: 0.9;
-}
-
-.scope-fill-edge {
-  stop-color: var(--phosphor-ink);
-  stop-opacity: 0.14;
-}
-
-.scope-fill-mid {
-  stop-color: var(--phosphor-ink);
-  stop-opacity: 0.015;
-}
-
-:root[data-theme='light'] .scope-fill-edge {
-  stop-opacity: 0.08;
-}
-
-:root[data-theme='light'] .scope-fill-mid {
-  stop-opacity: 0.01;
-}
-
-.scope-area {
-  opacity: 0.24;
-  transition: opacity var(--dur-settle) var(--ios-curve);
-}
-
-.scope.is-active .scope-area {
-  opacity: 0.56;
-}
-
-.scope.is-playing .scope-area {
-  opacity: 0.52;
-  transition-duration: var(--dur-turn);
-}
-
-.scope.is-live .scope-area {
-  opacity: 1;
-  transition-duration: var(--dur-turn);
-}
-
-.scope-line {
+.scope-trace {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 1.45;
   stroke-linecap: round;
   stroke-linejoin: round;
-  opacity: 0.36;
+}
+
+/* THE TABS: a segmented control that scrolls, and taller than the one under
+   it because it is the level above it. */
+.tabs {
+  position: relative;
+  height: 2.75rem;
+  margin: 0.9375rem 1.25rem 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--segments);
+}
+
+.tabs-scroller {
+  position: relative;
+  display: flex;
+  height: 100%;
+  padding: 0.1875rem;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  --left: #000;
+  --right: #000;
+  mask-image: linear-gradient(
+    to right,
+    var(--left) 0.5rem,
+    #000 2.5rem calc(100% - 2.5rem),
+    var(--right) calc(100% - 0.5rem)
+  );
+}
+
+.tabs-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+.tabs-scroller.fades-left {
+  --left: transparent;
+}
+
+.tabs-scroller.fades-right {
+  --right: transparent;
+}
+
+.tabs-scroller button {
+  position: relative;
+  flex: 1 0 auto;
+  padding: 0 1.125rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.tabs-scroller button[aria-selected='true'] {
+  font-weight: 600;
+}
+
+.tabs-scroller button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.tabs-thumb,
+.segments-thumb {
+  position: absolute;
+  left: 0;
+  border-radius: 999px;
+  background: var(--segment-thumb);
   transition:
-    opacity var(--dur-settle) var(--ios-curve),
-    filter var(--dur-settle) var(--ios-curve);
+    transform 250ms cubic-bezier(0.33, 1, 0.68, 1),
+    width 250ms cubic-bezier(0.33, 1, 0.68, 1);
 }
 
-.scope.is-active .scope-line {
-  opacity: 0.68;
+.tabs-thumb {
+  background: var(--tab-thumb);
+  top: 0.1875rem;
+  bottom: 0.1875rem;
 }
 
-.scope.is-playing .scope-line {
-  opacity: 0.72;
-  transition-duration: var(--dur-turn);
+:root[data-theme='light'] :is(.tabs-thumb, .segments-thumb) {
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
 }
 
-.scope.is-live .scope-line {
-  opacity: 1;
-  transition-duration: var(--dur-turn);
+/* Between the bands the dividers stand, as a Form's do; under an effect's
+   levels there is none, and the graph's own line closes it. */
+.inspector .scope + .cell::before {
+  display: none;
 }
 
-.scope.is-live:not([data-ink-state='drawing']) .scope-line {
-  filter: var(--phosphor-drop);
+.inspector .scope + .cell.picker {
+  min-height: 3.125rem;
 }
 
-.scope-node {
-  fill: var(--muted);
-  opacity: 0.65;
+.cell.is-segments {
+  min-height: 0;
+  padding: 0.9375rem 1.25rem 0.875rem;
+}
+
+/* A row that slides in under the one above it. */
+.more {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  opacity: 0;
   transition:
-    fill var(--dur-settle) var(--ios-curve),
-    opacity var(--dur-settle) var(--ios-curve),
-    filter var(--dur-settle) var(--ios-curve);
+    grid-template-rows 300ms var(--ios-curve),
+    opacity 300ms var(--ios-curve),
+    visibility 0s 300ms;
 }
 
-.scope.is-playing .scope-node {
-  opacity: 0.9;
+.more-clip {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.scope-node.is-active {
-  fill: var(--ink);
-  opacity: 0.85;
+.more-clip::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1.25rem;
+  right: 1.25rem;
+  height: 1px;
+  background: var(--separator);
 }
 
-.scope.is-live .scope-node.is-active {
-  fill: var(--ink);
+.has-more > .more {
+  grid-template-rows: 1fr;
+  visibility: visible;
   opacity: 1;
-  transition-duration: var(--dur-quick);
+  transition-delay: 0s;
 }
 
-.scope.is-live:not([data-ink-state='drawing']) .scope-node.is-active {
-  filter: var(--phosphor-drop);
+/* ── iOS's segmented control: a capsule, and a thumb that slides ── */
+
+.segments {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  height: 2rem;
+  padding: 0.125rem;
+  border-radius: 999px;
+  background: var(--segments);
 }
 
-/* One-shot ink-draw + directional wash entrance:
-   settled into static state via data-ink-state="done" so live drags never
-   re-trigger entrance keyframes. */
-.scope[data-ink-state='drawing'] .scope-line {
-  stroke-dasharray: 1.04;
-  stroke-dashoffset: 1.04;
-  animation: scope-ink-draw 560ms cubic-bezier(0.22, 0.88, 0.32, 1) both;
+.segments-thumb {
+  top: 0.125rem;
+  bottom: 0.125rem;
+  left: 0.125rem;
+  width: calc((100% - 0.25rem) / var(--of));
+  transform: translateX(calc(100% * var(--at)));
 }
 
-.scope[data-ink-state='drawing'] .scope-area {
-  animation: scope-wash-reveal 480ms 90ms cubic-bezier(0.22, 0.88, 0.32, 1) both;
+.segments label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
 }
 
-.scope[data-ink-state='drawing'] .scope-node {
-  animation: scope-node-in 360ms calc(140ms + var(--node-i, 0) * 45ms)
-    var(--ios-curve) both;
+.segments label > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-@keyframes scope-ink-draw {
-  0% {
-    stroke-dashoffset: 1.04;
-    opacity: 0;
-  }
-  8% {
-    opacity: 0.85;
-  }
-  100% {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes scope-wash-reveal {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes scope-node-in {
-  from {
-    opacity: 0;
-  }
+.segments label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -1px;
 }
 
 .section-foot {
@@ -2291,9 +2321,18 @@ button {
   line-height: 1.125rem;
 }
 
+.section-foot p {
+  margin: 0;
+}
+
+.section-foot p + p {
+  margin-top: 0.875rem;
+}
+
 .band {
   display: grid;
-  grid-template-columns: 2.25rem 1fr 2rem;
+  grid-template-columns: 3.5rem 1fr 3rem;
+  gap: 0.75rem;
 }
 
 .band-hz,
@@ -3519,76 +3558,79 @@ button {
   }
 }
 
-/* ── DJ Juan: 70 pads, one per set (the app's DjPadGrid) ── */
+/* ── DJ Juan: what is playing, the pads, and what he mixes ── */
 
-/* The pads take whatever height is left; on a short window they keep a size
-   worth pressing and the sheet scrolls. */
+/* One screen, which never scrolls: the pads take whatever height is left, and
+   only on a short window do they scroll inside it. */
 .form:has(> .dj) {
-  grid-auto-rows: minmax(max-content, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
   align-content: stretch;
+  overflow: hidden;
 }
 
 .dj {
-  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 1rem;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.dj-line {
-  display: flex;
+.dj > * {
+  flex: none;
+}
+
+/* As wide as the pads, the way Shape's own lines stop at its content. */
+.dj hr {
+  height: 0.5px;
+  margin: 0.875rem 0;
+  border: 0;
+  background: rgb(var(--fg) / 0.2);
+}
+
+.dj-readout {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 0.75rem;
+  column-gap: 0.75rem;
 }
 
 .dj-number {
-  font-family: var(--mono);
   font-size: 2.75rem;
   line-height: 3rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .dj-number.is-idle {
   color: var(--muted);
 }
 
-.dj-name,
-.dj-tempo {
-  display: grid;
+/* One baseline for the name and the tempo, and the pair centred on the
+   number. */
+.dj-title {
+  display: flex;
+  align-items: baseline;
+  font-size: 1.375rem;
+  line-height: 1.75rem;
 }
 
-.dj-name {
+.dj-title strong {
   flex: 1;
   min-width: 0;
-}
-
-.dj-name > *,
-.dj-readout p {
   overflow: hidden;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.dj-name strong,
-.dj-tempo strong {
-  font-size: 1.25rem;
-  line-height: 1.5625rem;
-}
-
-.dj-name strong {
-  font-weight: 600;
-}
-
 .dj-tempo {
-  font-family: var(--mono);
-  text-align: end;
+  font-variant-numeric: tabular-nums;
 }
 
-.dj-tempo strong {
-  font-weight: 400;
+.dj-tempo small {
+  margin-left: 0.3125rem;
 }
 
-.dj-name span,
-.dj-tempo span,
+.dj-tempo small,
 .dj-readout p {
   color: var(--muted);
   font-size: 0.9375rem;
@@ -3596,111 +3638,171 @@ button {
 }
 
 .dj-readout p {
-  margin: 0.375rem 0 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.dj-board {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  gap: 0.375rem;
+  grid-column: 1 / -1;
+  margin: 0.25rem 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dj-families {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 0.25rem;
-  color: var(--muted);
-  font-family: var(--mono);
+  display: flex;
+  margin: 0 -0.125rem 0.25rem;
+  color: rgb(var(--fg) / 0.6);
   font-size: 0.625rem;
   line-height: 0.875rem;
   text-align: center;
   text-transform: uppercase;
+}
+
+.dj-families span {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 1px;
   white-space: nowrap;
 }
 
-.dj-pads {
-  position: relative;
-  display: grid;
+.dj-families .is-on {
+  color: rgb(var(--fg) / 0.95);
 }
 
+.dj .dj-scroll {
+  flex: 1;
+  min-height: 0;
+}
+
+.dj-scroll.scrolls {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+/* Out by half a gap, so the outer pads' edges are the content's. */
 .dj-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: repeat(11, minmax(2rem, 1fr));
-  gap: 0.25rem;
+  position: relative;
+  height: calc(100% + 0.25rem);
+  min-height: 23.75rem;
+  margin: -0.125rem;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.dj-pad,
-.dj-rings i {
+.dj-grid.scrolls {
+  margin: 0 -0.125rem;
+  touch-action: pan-y;
+}
+
+.dj-grid [role='row'],
+.dj-grid [role='gridcell'] {
+  display: contents;
+}
+
+/* A cell of the grid, half a gap inside it all round. It only MOVES; its plate
+   swells. */
+.dj-pad {
+  position: absolute;
+  width: calc(100% / 7);
+  height: 10%;
+  padding: 0.125rem;
+  border: 0;
+  background: none;
+  color: rgb(var(--fg) / 0.95);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dj-pad:focus {
+  outline: none;
+}
+
+.dj-plate {
+  position: absolute;
+  inset: 0.125rem;
+  overflow: hidden;
   border-radius: calc(0.5rem * var(--corner-scale));
   corner-shape: var(--corner-curve);
+  /* Opaque, so a swollen pad covers its neighbours. */
+  background: linear-gradient(
+      rgb(var(--fg) / var(--fill)),
+      rgb(var(--fg) / var(--fill))
+    )
+    var(--sheet-bg);
 }
 
-.dj-pad {
-  padding: 0;
-  border: 1px solid transparent;
-  background: rgb(var(--fg) / calc(0.05 + 0.12 * var(--heat)));
-  color: rgb(var(--fg) / 0.72);
-  font-family: var(--mono);
-  font-size: 0.6875rem;
-  transition: transform var(--dur-micro) var(--ease);
-}
-
-.dj-pad:active {
-  transform: scale(0.96);
-}
-
-.dj-pad.is-next {
-  border-color: var(--muted);
-}
-
-.dj-pad.is-on {
-  background: var(--ink);
-  color: var(--ground);
-}
-
-@media (hover: hover) {
-  .dj-pad:not(.is-on):hover {
-    border-color: rgb(var(--fg) / 0.3);
-  }
-}
-
-.dj-rings,
-.dj-rings > .dj-grid {
+.dj-light {
   position: absolute;
   inset: 0;
+  background: var(--ink);
+  opacity: 0;
+}
+
+/* Over the plate, and wider than it: the large number needs the room. */
+.dj-digits {
+  position: absolute;
+  inset: 0 -0.625rem;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 
-.dj-rings > .dj-grid {
-  opacity: 0;
-  will-change: opacity;
+.dj-digits.is-large {
+  color: var(--ground);
+  font-size: 1.1875rem;
+  line-height: 1.5rem;
+  visibility: hidden;
 }
 
-.dj-rings i {
-  background: rgb(var(--fg) / 0.3);
+.dj-pad[data-grown] .dj-digits {
+  visibility: hidden;
 }
 
-.dj-deck,
-.dj-buttons {
-  display: grid;
-  gap: 0.75rem;
+.dj-pad[data-grown] .dj-digits.is-large {
+  visibility: visible;
 }
 
-.dj-buttons {
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+/* Only the playing pad stays lit: it is the ink itself. */
+.dj-pad.is-on {
+  z-index: 1;
+  color: var(--ground);
 }
 
-.dj-buttons .pill {
-  height: 3rem;
-  font-size: 1.0625rem;
-  font-weight: 600;
+.dj-pad.is-on .dj-plate {
+  background: var(--ink);
 }
 
-.dj-deck .segmented button {
-  height: 2.5rem;
+.dj-pad.is-on .dj-light {
+  display: none;
+}
+
+.dj-pad.is-next .dj-plate {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+
+.dj-pad:focus-visible .dj-plate {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+/* Where the lens does not open, the pad a pointer is on still says so. */
+@media (prefers-reduced-motion: reduce) {
+  .dj-pad:hover:not(.is-on) .dj-plate,
+  .dj-pad:focus-visible:not(.is-on) .dj-plate {
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+}
+
+.segments.is-large {
+  height: 3.0625rem;
+  margin-bottom: 0.25rem;
+}
+
+.segments.is-large label {
+  font-size: 0.9375rem;
 }
 
 /* ── Segmented control ── */

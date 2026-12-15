@@ -75,7 +75,6 @@ export const translations = {
       previous: 'Previous Sound',
       speed: 'Playback Speed',
       keepPitch: 'Preserve Pitch',
-      keepPitchDescription: 'Keeps the original pitch at any speed.',
       nextRoom: 'Next Room',
       nextRoomDescription:
         'Plays the sound as if it were coming from another room, muffled through a wall.',
@@ -116,24 +115,13 @@ export const translations = {
         mode: { sound: 'This Sound', all: 'All Sounds' },
         choose: 'Choose a Set',
         idle: 'Tap or slide over the pads to choose.',
+        // With a mouse, on the web.
+        idleHover: 'Click a pad to play it.',
         readingSound: 'Reading the sound…',
         readingLibrary: 'Reading library: {ready} of {total}',
         shuffle: 'Shuffle',
         stop: 'Stop',
         pad: 'Set {n}, {name}, {family}',
-        inBars: 'Next: {what} in {n} bars',
-        inOneBar: 'Next: {what} in 1 bar',
-        inSeconds: 'Next: {what} in {n} s',
-        cue: {
-          intro: 'Intro',
-          verse: 'Verse',
-          build: 'Build',
-          peak: 'Drop',
-          break: 'Break',
-          outro: 'Outro',
-          restart: 'Restart',
-          cut: 'New Sound',
-        },
         family: {
           slowed: 'Slowed',
           ultra: 'Ultra',
@@ -182,7 +170,6 @@ export const translations = {
       },
       eq: {
         title: 'Equalizer',
-        hint: 'Bass on the left, treble on the right.',
         // The Shape inspector's Equalizer: the curve itself is the control.
         description:
           'Each slider sets one band, from bass at the top to treble at the bottom. A preset is a starting point.',
@@ -515,7 +502,6 @@ export const translations = {
       previous: 'Sonido anterior',
       speed: 'Velocidad de reproducción',
       keepPitch: 'Conservar el tono',
-      keepPitchDescription: 'Conserva el tono original a cualquier velocidad.',
       nextRoom: 'Habitación contigua',
       nextRoomDescription:
         'Reproduce el sonido como si viniera de otra habitación, amortiguado por una pared.',
@@ -551,24 +537,12 @@ export const translations = {
         mode: { sound: 'Este sonido', all: 'Todos' },
         choose: 'Elige un set',
         idle: 'Toca o desliza sobre los pads para elegir.',
+        idleHover: 'Haz clic en un pad para reproducirlo.',
         readingSound: 'Leyendo el sonido…',
         readingLibrary: 'Leyendo biblioteca: {ready} de {total}',
         shuffle: 'Aleatorio',
         stop: 'Detener',
         pad: 'Set {n}, {name}, {family}',
-        inBars: 'Siguiente: {what} en {n} compases',
-        inOneBar: 'Siguiente: {what} en 1 compás',
-        inSeconds: 'Siguiente: {what} en {n} s',
-        cue: {
-          intro: 'Intro',
-          verse: 'Verso',
-          build: 'Subida',
-          peak: 'Drop',
-          break: 'Pausa',
-          outro: 'Final',
-          restart: 'Reinicio',
-          cut: 'Nuevo sonido',
-        },
         family: {
           slowed: 'Lento',
           ultra: 'Ultra',
@@ -609,7 +583,6 @@ export const translations = {
       },
       eq: {
         title: 'Ecualizador',
-        hint: 'Graves a la izquierda, agudos a la derecha.',
         description:
           'Cada control ajusta una banda, de los graves arriba a los agudos abajo. Un ajuste preestablecido es un punto de partida.',
         presets: {
@@ -907,7 +880,6 @@ export const translations = {
       previous: '上一个音频',
       speed: '播放速度',
       keepPitch: '保持音高',
-      keepPitchDescription: '在任何速度下都保持原始音高。',
       nextRoom: '隔壁房间',
       nextRoomDescription: '让声音听起来像从隔壁房间传来，隔着一堵墙。',
       echo: '回声',
@@ -936,24 +908,12 @@ export const translations = {
         mode: { sound: '当前音频', all: '所有音频' },
         choose: '选择组合',
         idle: '轻点或在打击垫上滑动以选择。',
+        idleHover: '点按一个打击垫即可播放。',
         readingSound: '正在读取音频…',
         readingLibrary: '正在读取资料库：{ready}/{total}',
         shuffle: '随机',
         stop: '停止',
         pad: '组合 {n}，{name}，{family}',
-        inBars: '接下来：{n} 小节后{what}',
-        inOneBar: '接下来：1 小节后{what}',
-        inSeconds: '接下来：{n} 秒后{what}',
-        cue: {
-          intro: '前奏',
-          verse: '主歌',
-          build: '铺垫',
-          peak: '高潮',
-          break: '间歇',
-          outro: '尾奏',
-          restart: '重新开始',
-          cut: '切换音频',
-        },
         family: {
           slowed: '慢速',
           ultra: '超慢',
@@ -994,7 +954,6 @@ export const translations = {
       },
       eq: {
         title: '均衡器',
-        hint: '左侧低音，右侧高音。',
         description:
           '每个滑块调节一个频段，低音在上，高音在下。预置只是一个起点。',
         presets: {

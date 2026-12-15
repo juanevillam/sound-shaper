@@ -1,73 +1,131 @@
-import type { ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
+import { audioEngine } from '@app/lib/audioEngine';
+import { djSet } from '@app/lib/autoDj/setLibrary';
 import { RATE_RANGE, rateLabel, RATE_STEP } from '@app/lib/player';
 import {
   EFFECT_LEVELS,
+  EIGHT_D_LEVELS,
   EQ_BANDS,
   EQ_MAX_DB,
   EQ_MIN_DB,
   EQ_PRESETS,
   type EffectLevel,
 } from '@app/lib/shapeDsp';
+import { SHAPE_EFFECTS, type ShapeEffect } from '@app/lib/shapeEffects';
+import {
+  bassBoostDb,
+  echoTapDb,
+  eqExtremeDb,
+  formatSignedDb,
+  nextRoom1kDb,
+  reverbDecayLabel,
+} from '@app/lib/shapeScopes';
+import {
+  isStyleId,
+  STYLE_IDS,
+  STYLE_INTENSITIES,
+  type StyleId,
+} from '@app/lib/styles';
 
-import { byHand, useAutoDj } from '../autoDj';
+import { prefersReducedMotion } from '../analyser';
+import { byHand, ownedByStyle, useAutoDj } from '../autoDj';
 import { locale, t } from '../i18n';
 import {
+  applyStyle,
+  playerState,
   presetOf,
-  setBand as setBandRaw,
-  setEcho as setEchoRaw,
-  setKeepPitch as setKeepPitchRaw,
-  setNextRoom as setNextRoomRaw,
-  setPreset as setPresetRaw,
-  setRate as setRateRaw,
+  setBand,
+  setBass,
+  setEcho,
+  setEightD,
+  setKeepPitch,
+  setNextRoom,
+  setPreset,
+  setRate,
+  setReverb,
+  setStyleIntensity,
   usePlayer,
+  type PlayerState,
 } from '../player';
+import { knownBpm } from '../style';
 
 import { ChevronRightGlyph } from './glyphs';
 import {
+  BassBoostScope,
   EchoScope,
-  eqExtremeDb,
+  EightDScope,
   EqScope,
-  echoTapDb,
-  formatSignedDb,
-  nextRoom1kDb,
   NextRoomScope,
+  ReverbScope,
+  ScopeBox,
 } from './Scopes';
+import { Segmented } from './Segmented';
 
-// Any control moved by hand takes the controls back from the DJ — the app's
-// `byHand`: the DJ stops with the shape where it is, and the move stands.
-const setBand = byHand(setBandRaw);
-const setEcho = byHand(setEchoRaw);
-const setKeepPitch = byHand(setKeepPitchRaw);
-const setNextRoom = byHand(setNextRoomRaw);
-const setPreset = byHand(setPresetRaw);
-const setRate = byHand(setRateRaw);
+/** A Style's name: null is Original, `'custom'` one taken apart by hand. */
+const styleLabel = (style: PlayerState['style']): string =>
+  style === 'custom'
+    ? t('player.shape.custom')
+    : t(`player.style.${style ?? 'original'}`);
+const levelLabel = (level: EffectLevel): string =>
+  t(`player.shape.levels.${level}`);
+const presetLabel = (preset: string): string =>
+  preset === 'custom'
+    ? t('player.shape.custom')
+    : t(`player.eq.presets.${preset}`);
+
+/** The shape, a field at a time: the store changes with every frame played. */
+const useShape = () => ({
+  gains: usePlayer(s => s.gains),
+  rate: usePlayer(s => s.rate),
+  keepPitch: usePlayer(s => s.keepPitch),
+  style: usePlayer(s => s.style),
+  echo: usePlayer(s => s.echo),
+  reverb: usePlayer(s => s.reverb),
+  bass: usePlayer(s => s.bass),
+  eightD: usePlayer(s => s.eightD),
+  nextRoom: usePlayer(s => s.nextRoom),
+});
 
 /**
  * The Shape card's summary — the app's `useShapeSummary`: it states what is
- * not default and nothing else, in the sheet's own order, or "None".
+ * not default and nothing else, in the sheet's own order, or "None". A Style
+ * speaks for the speed and the pitch it set; every add-on prints beside it.
  */
 export function useShapeSummary(): string {
-  const gains = usePlayer(s => s.gains);
-  const rate = usePlayer(s => s.rate);
-  const keepPitch = usePlayer(s => s.keepPitch);
-  const echo = usePlayer(s => s.echo);
-  const nextRoom = usePlayer(s => s.nextRoom);
-  const djOn = useAutoDj(s => s.on);
+  const {
+    bass,
+    echo,
+    eightD,
+    gains,
+    keepPitch,
+    nextRoom,
+    rate,
+    reverb,
+    style,
+  } = useShape();
   const preset = presetOf(gains);
+  const djOn = useAutoDj(s => s.on);
 
-  // While the DJ mixes, every value below is its, not the person's.
+  // While the DJ mixes, every value below is his, not the person's.
   if (djOn) return t('player.autoDj');
+  const styled = isStyleId(style);
   return (
     [
-      preset === 'flat'
-        ? null
-        : preset === 'custom'
-          ? t('player.shape.custom')
-          : t(`player.eq.presets.${preset}`),
-      rate === 1 ? null : rateLabel(rate, locale),
-      rate === 1 || keepPitch ? null : t('player.shape.pitchOff'),
+      styled ? styleLabel(style) : null,
+      preset === 'flat' ? null : presetLabel(preset),
+      styled || rate === 1 ? null : rateLabel(rate, locale),
+      styled || rate === 1 || keepPitch ? null : t('player.shape.pitchOff'),
       echo === 'off' ? null : t('player.echo'),
+      reverb === 'off' ? null : t('player.reverb'),
+      bass === 'off' ? null : t('player.bassBoost'),
+      eightD === 'off' ? null : t('player.eightD'),
       nextRoom === 'off' ? null : t('player.nextRoom'),
     ]
       .filter(Boolean)
@@ -75,41 +133,228 @@ export function useShapeSummary(): string {
   );
 }
 
-const LevelPicker = ({
-  label,
-  value,
-  meta,
-  scope,
-  onChange,
+// ── The inspector's tabs ──────────────────────────────────────────────────
+
+type InspectorKey = 'eq' | ShapeEffect;
+const INSPECTOR_KEYS: readonly InspectorKey[] = ['eq', ...SHAPE_EFFECTS];
+
+/**
+ * A SEGMENTED CONTROL THAT SCROLLS — the app's `ShapeTilesIos`: one capsule, a
+ * thumb that slides, edges that fade while there are more tabs past them, and
+ * the selected one centred.
+ */
+function Tabs({
+  onSelect,
+  selected,
+  spoken,
 }: {
-  label: string;
-  value: EffectLevel;
-  meta?: string | null;
-  scope?: ReactNode;
-  onChange: (level: EffectLevel) => void;
-}) => (
-  <div className="card">
-    {scope}
-    <label
-      className={value !== 'off' ? 'cell picker is-active' : 'cell picker'}
-    >
-      <span className="cell-name">{label}</span>
-      {meta && <span className="picker-meta">{meta}</span>}
-      <select
-        value={value}
-        onChange={e => onChange(e.target.value as EffectLevel)}
+  onSelect: (key: InspectorKey) => void;
+  selected: InspectorKey;
+  /** The full name and its state: "Reverb, Medium". */
+  spoken: (key: InspectorKey) => string;
+}) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLSpanElement>(null);
+  const [edges, setEdges] = useState('');
+  const placed = useRef(false);
+
+  const readEdges = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft < el.scrollWidth - el.clientWidth - 4;
+    setEdges(`${left ? ' fades-left' : ''}${right ? ' fades-right' : ''}`);
+  };
+
+  const place = (smooth: boolean) => {
+    const el = scroller.current;
+    const tab = el?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!el || !tab || !thumb.current) return;
+    thumb.current.style.transition = smooth ? '' : 'none';
+    thumb.current.style.width = `${tab.offsetWidth}px`;
+    thumb.current.style.transform = `translateX(${tab.offsetLeft}px)`;
+    el.scrollTo({
+      left: tab.offsetLeft + tab.offsetWidth / 2 - el.clientWidth / 2,
+      behavior: smooth ? 'smooth' : 'instant',
+    });
+    readEdges();
+  };
+
+  // The first placement lands; every later one slides.
+  useLayoutEffect(() => {
+    place(placed.current && !prefersReducedMotion());
+    placed.current = true;
+  }, [selected, locale]);
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => place(false));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const now = INSPECTOR_KEYS.indexOf(selected);
+    const last = INSPECTOR_KEYS.length - 1;
+    const next = {
+      ArrowRight: now === last ? 0 : now + 1,
+      ArrowLeft: now === 0 ? last : now - 1,
+      Home: 0,
+      End: last,
+    }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    onSelect(INSPECTOR_KEYS[next]);
+    scroller.current
+      ?.querySelectorAll<HTMLElement>('[role="tab"]')
+      [next].focus({ preventScroll: true });
+  };
+
+  return (
+    <div className="tabs">
+      <div
+        ref={scroller}
+        className={`tabs-scroller${edges}`}
+        role="tablist"
+        aria-label={t('player.shape.title')}
+        onKeyDown={onKeyDown}
+        onScroll={readEdges}
       >
-        {EFFECT_LEVELS.map(level => (
-          <option key={level} value={level}>
-            {t(`player.shape.levels.${level}`)}
-          </option>
+        <span ref={thumb} className="tabs-thumb" aria-hidden="true" />
+        {INSPECTOR_KEYS.map(key => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            id={`shape-tab-${key}`}
+            aria-selected={key === selected}
+            aria-controls="shape-inspector"
+            aria-label={spoken(key)}
+            tabIndex={key === selected ? 0 : -1}
+            onClick={() => onSelect(key)}
+          >
+            {t(`player.shape.tiles.${key}`)}
+          </button>
         ))}
-      </select>
-    </label>
-  </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Rows ──────────────────────────────────────────────────────────────────
+
+/** A section's small header: its control's name, and its value. */
+const ValueHead = ({
+  on,
+  title,
+  value,
+}: {
+  on: boolean;
+  title: string;
+  value: string;
+}) => (
+  <h3 className="section-head split has-value">
+    <span>{title}</span>
+    <span className={on ? 'head-value is-active' : 'head-value'}>{value}</span>
+  </h3>
 );
 
-/** The Shape sheet's form — what `SidePanel` holds while Shape is open. */
+const MenuRow = ({
+  children,
+  label,
+  onChange,
+  value,
+}: {
+  children: ReactNode;
+  label: string;
+  onChange: (value: string) => void;
+  value: string;
+}) => (
+  <label className="cell picker">
+    <span className="cell-name">{label}</span>
+    <select value={value} onChange={e => onChange(e.target.value)}>
+      {children}
+    </select>
+  </label>
+);
+
+/** Listed only while it is true: nobody picks it, a hand makes it. */
+const CustomOption = () => (
+  <option value="custom" hidden disabled>
+    {t('player.shape.custom')}
+  </option>
+);
+
+const Slider = ({
+  label,
+  max,
+  min,
+  onChange,
+  step,
+  text,
+  value,
+}: {
+  label: string;
+  max: number;
+  min: number;
+  onChange: (value: number) => void;
+  step: number;
+  text: string;
+  value: number;
+}) => (
+  <input
+    type="range"
+    className="slider"
+    min={min}
+    max={max}
+    step={step}
+    value={value}
+    aria-label={label}
+    aria-valuetext={text}
+    style={{ '--fill': (value - min) / (max - min) } as React.CSSProperties}
+    onChange={e => onChange(Number(e.target.value))}
+  />
+);
+
+const bandHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
+
+const SETTERS: Record<ShapeEffect, (level: EffectLevel) => void> = {
+  echo: level => setEcho(level),
+  reverb: level => setReverb(level),
+  bassBoost: level => setBass(level),
+  eightD: level => setEightD(level),
+  nextRoom: level => setNextRoom(level),
+};
+const SCOPES = {
+  echo: EchoScope,
+  reverb: ReverbScope,
+  bassBoost: BassBoostScope,
+  eightD: EightDScope,
+  nextRoom: NextRoomScope,
+};
+/** What an effect's level comes to, in its own unit. */
+const metaOf: Record<
+  ShapeEffect,
+  (level: Exclude<EffectLevel, 'off'>) => string
+> = {
+  echo: level => formatSignedDb(echoTapDb(level), locale),
+  reverb: level => reverbDecayLabel(level, locale),
+  bassBoost: level => formatSignedDb(bassBoostDb(level), locale),
+  eightD: level =>
+    t('player.eightDLap', {
+      seconds: String(EIGHT_D_LEVELS[level].periodSeconds),
+    }),
+  nextRoom: level => formatSignedDb(nextRoom1kDb(level), locale),
+};
+
+/**
+ * THE SHAPE SHEET — the app's `shaper.tsx`, card for card: Style and its
+ * Intensity, DJ Juan, the speed and the pitch, and the inspector. That file
+ * and `ShapeInspectorIos.tsx` have the why of the arrangement.
+ *
+ * THE PERSON'S OWN SHAPE, EVEN WHILE DJ JUAN HOLDS THE CONTROLS: it shows what
+ * he will give back, and touching any of it takes it back now (`byHand`).
+ */
 export function ShapeForm({
   covered = false,
   onDj,
@@ -117,124 +362,128 @@ export function ShapeForm({
   covered?: boolean;
   onDj: () => void;
 }) {
-  const playing = usePlayer(s => s.playing);
-  const scopesLive = playing && !covered;
-  const gains = usePlayer(s => s.gains);
-  const rate = usePlayer(s => s.rate);
-  const rateRange = RATE_RANGE;
-  const keepPitch = usePlayer(s => s.keepPitch);
-  const echo = usePlayer(s => s.echo);
-  const nextRoom = usePlayer(s => s.nextRoom);
+  const playing = usePlayer(s => s.playing) && !covered;
+  const live = useShape();
+  const own = useAutoDj(s => s.snapshot) ?? live;
+  const intensity = usePlayer(s => s.styleIntensity);
+  const djSetId = useAutoDj(s => (s.on ? s.setId : null));
+  const { gains, keepPitch, rate, style } = own;
+  const levels: Record<ShapeEffect, EffectLevel> = {
+    echo: own.echo,
+    reverb: own.reverb,
+    bassBoost: own.bass,
+    eightD: own.eightD,
+    nextRoom: own.nextRoom,
+  };
   const preset = presetOf(gains);
+  const shaped = gains.some(g => g !== 0);
 
-  const eqActive = gains.some(g => g !== 0);
-  const eqDb = eqExtremeDb(gains);
+  /** The tab the card shows. The Equalizer first: it is the one most used. */
+  const [selected, setSelected] = useState<InspectorKey>('eq');
+
+  // Reverb's rooms, made once the sheet has landed: building one stops the
+  // page for long enough to be seen in the middle of its own animation.
+  useEffect(() => {
+    let cancel: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      cancel = audioEngine.warmReverb();
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+      cancel?.();
+    };
+  }, []);
+
+  const pickStyle = (picked: string) => {
+    const { current } = playerState();
+    byHand(applyStyle)(
+      isStyleId(picked) ? (picked as StyleId) : null,
+      // Its tempo when it is already known, so the Style lands fitted.
+      (current && knownBpm(current.id)) ?? null,
+    );
+  };
+
+  const nameOf = (key: InspectorKey) =>
+    t(key === 'eq' ? 'player.eq.title' : `player.${key}`);
+  const valueOf = (key: InspectorKey) =>
+    key === 'eq' ? presetLabel(preset) : levelLabel(levels[key]);
+  const isOn = (key: InspectorKey) =>
+    key === 'eq' ? shaped : levels[key] !== 'off';
+
+  const level = selected === 'eq' ? 'off' : levels[selected];
+  const detail =
+    selected === 'eq'
+      ? shaped && formatSignedDb(eqExtremeDb(gains), locale)
+      : level !== 'off' && metaOf[selected](level);
+  const alsoOn = INSPECTOR_KEYS.filter(key => key !== selected && isOn(key))
+    .map(key =>
+      t('player.shape.alsoOnItem', { name: nameOf(key), value: valueOf(key) }),
+    )
+    .join(t('player.shape.alsoOnSeparator'));
+  const Scope = selected === 'eq' ? null : SCOPES[selected];
 
   return (
     <>
-      {/* DJ Juan takes the controls, so he takes this sheet's place. */}
+      <div className={isStyleId(style) ? 'card has-more' : 'card'}>
+        <MenuRow
+          label={t('player.style.title')}
+          value={style ?? 'original'}
+          onChange={pickStyle}
+        >
+          {['original', ...STYLE_IDS].map(id => (
+            <option key={id} value={id}>
+              {t(`player.style.${id}`)}
+            </option>
+          ))}
+          <CustomOption />
+        </MenuRow>
+        {/* Only while a Style is on: Original has no intensity to set. It
+            slides in and out, as Settings reveals a row under a switch. */}
+        <div className="more" inert={!isStyleId(style)}>
+          <div className="more-clip">
+            <div className="cell is-segments">
+              <Segmented
+                label={t('player.style.intensity')}
+                options={STYLE_INTENSITIES}
+                value={intensity}
+                labelOf={levelLabel}
+                onChange={byHand(setStyleIntensity)}
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div className="card">
         <button type="button" className="cell link-row" onClick={onDj}>
           <span className="cell-name">{t('player.autoDj')}</span>
+          {djSetId !== null && (
+            <span className="cell-value">{djSet(djSetId).name}</span>
+          )}
           <span className="chevron">
             <ChevronRightGlyph />
           </span>
         </button>
       </div>
 
-      <div className="card">
-        <label
-          className={
-            preset !== 'flat' ? 'cell picker is-active' : 'cell picker'
-          }
-        >
-          <span className="cell-name">{t('player.shape.presets')}</span>
-          <select value={preset} onChange={e => setPreset(e.target.value)}>
-            {EQ_PRESETS.map(p => (
-              <option key={p.i18nKey} value={p.i18nKey}>
-                {t(`player.eq.presets.${p.i18nKey}`)}
-              </option>
-            ))}
-            <option value="custom" hidden disabled>
-              {t('player.shape.custom')}
-            </option>
-          </select>
-        </label>
-      </div>
-
       <section>
-        <h3 className="section-head split has-value">
-          <span>{t('player.eq.title')}</span>
-          {eqActive && (
-            <span className="head-value is-active">{formatSignedDb(eqDb)}</span>
-          )}
-        </h3>
-        <div className="card">
-          <EqScope gains={gains} playing={scopesLive} />
-          {EQ_BANDS.map((band, i) => {
-            const active = gains[i] !== 0;
-            return (
-              <label key={band.hz} className="cell band">
-                <span className="band-hz">{band.label}</span>
-                <input
-                  type="range"
-                  className="slider"
-                  min={EQ_MIN_DB}
-                  max={EQ_MAX_DB}
-                  step={1}
-                  value={gains[i]}
-                  aria-label={`${band.hz} Hz`}
-                  aria-valuetext={`${gains[i]} dB`}
-                  style={
-                    {
-                      '--fill':
-                        (gains[i] - EQ_MIN_DB) / (EQ_MAX_DB - EQ_MIN_DB),
-                    } as React.CSSProperties
-                  }
-                  onChange={e => setBand(i, Number(e.target.value))}
-                />
-                <span className={active ? 'band-db is-active' : 'band-db'}>
-                  {gains[i] > 0 ? `+${gains[i]}` : gains[i]}
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <p className="section-foot">{t('player.eq.hint')}</p>
-      </section>
-
-      <section>
-        <h3 className="section-head split has-value">
-          <span>{t('player.speed')}</span>
-          <span className={rate !== 1 ? 'head-value is-active' : 'head-value'}>
-            {rateLabel(rate, locale)}
-          </span>
-        </h3>
+        <ValueHead
+          title={t('player.speed')}
+          value={rateLabel(rate, locale)}
+          on={rate !== 1}
+        />
         <div className="card">
           <div className="cell">
-            <input
-              type="range"
-              className="slider"
-              min={rateRange.min}
-              max={rateRange.max}
+            <Slider
+              label={t('player.speed')}
+              min={RATE_RANGE.min}
+              max={RATE_RANGE.max}
               step={RATE_STEP}
               value={rate}
-              aria-label={t('player.speed')}
-              aria-valuetext={rateLabel(rate, locale)}
-              style={
-                {
-                  '--fill':
-                    (rate - rateRange.min) / (rateRange.max - rateRange.min),
-                } as React.CSSProperties
-              }
-              onChange={e => setRate(Number(e.target.value))}
+              text={rateLabel(rate, locale)}
+              onChange={byHand(ownedByStyle(setRate))}
             />
           </div>
-        </div>
-      </section>
-
-      <section>
-        <div className="card">
           <label className="cell">
             <span className="cell-name">{t('player.keepPitch')}</span>
             <input
@@ -242,35 +491,101 @@ export function ShapeForm({
               role="switch"
               className="switch"
               checked={keepPitch}
-              onChange={e => setKeepPitch(e.target.checked)}
+              onChange={e =>
+                byHand(ownedByStyle(setKeepPitch))(e.target.checked)
+              }
             />
           </label>
         </div>
-        <p className="section-foot">{t('player.keepPitchDescription')}</p>
       </section>
 
       <section>
-        <LevelPicker
-          label={t('player.echo')}
-          value={echo}
-          meta={echo === 'off' ? null : formatSignedDb(echoTapDb(echo))}
-          scope={<EchoScope level={echo} playing={scopesLive} />}
-          onChange={setEcho}
+        <ValueHead
+          title={nameOf(selected)}
+          value={[valueOf(selected), detail].filter(Boolean).join(' · ')}
+          on={isOn(selected)}
         />
-        <p className="section-foot">{t('player.echoDescription')}</p>
-      </section>
-
-      <section>
-        <LevelPicker
-          label={t('player.nextRoom')}
-          value={nextRoom}
-          meta={
-            nextRoom === 'off' ? null : formatSignedDb(nextRoom1kDb(nextRoom))
-          }
-          scope={<NextRoomScope level={nextRoom} playing={scopesLive} />}
-          onChange={setNextRoom}
-        />
-        <p className="section-foot">{t('player.nextRoomDescription')}</p>
+        <div className="card inspector">
+          <Tabs
+            selected={selected}
+            onSelect={setSelected}
+            spoken={key => `${nameOf(key)}, ${valueOf(key)}`}
+          />
+          <div
+            role="tabpanel"
+            id="shape-inspector"
+            aria-labelledby={`shape-tab-${selected}`}
+          >
+            <ScopeBox playing={playing}>
+              {width =>
+                Scope ? (
+                  <Scope level={level} playing={playing} width={width} />
+                ) : (
+                  <EqScope gains={gains} playing={playing} width={width} />
+                )
+              }
+            </ScopeBox>
+            {selected === 'eq' ? (
+              <>
+                <MenuRow
+                  label={t('player.shape.presets')}
+                  value={preset}
+                  onChange={byHand(setPreset)}
+                >
+                  {EQ_PRESETS.map(({ i18nKey }) => (
+                    <option key={i18nKey} value={i18nKey}>
+                      {presetLabel(i18nKey)}
+                    </option>
+                  ))}
+                  <CustomOption />
+                </MenuRow>
+                {EQ_BANDS.map(({ hz }, i) => {
+                  const db = formatSignedDb(gains[i], locale, 0);
+                  return (
+                    <div key={hz} className="cell band">
+                      <span className="band-hz">{bandHz(hz)}</span>
+                      <Slider
+                        label={bandHz(hz)}
+                        min={EQ_MIN_DB}
+                        max={EQ_MAX_DB}
+                        step={1}
+                        value={gains[i]}
+                        text={db}
+                        onChange={value => byHand(setBand)(i, value)}
+                      />
+                      <span
+                        className={gains[i] ? 'band-db is-active' : 'band-db'}
+                      >
+                        {db}
+                      </span>
+                    </div>
+                  );
+                })}
+              </>
+            ) : (
+              <div className="cell is-segments">
+                <Segmented
+                  key={selected}
+                  label={nameOf(selected)}
+                  options={EFFECT_LEVELS}
+                  value={level}
+                  labelOf={levelLabel}
+                  onChange={byHand(SETTERS[selected])}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="section-foot">
+          <p>
+            {t(
+              selected === 'eq'
+                ? 'player.eq.description'
+                : `player.${selected}Description`,
+            )}
+          </p>
+          {alsoOn && <p>{t('player.shape.alsoOn', { items: alsoOn })}</p>}
+        </div>
       </section>
     </>
   );

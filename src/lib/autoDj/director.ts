@@ -50,7 +50,6 @@ import {
   rng,
   stateAt,
   type ActiveAutoDjMode,
-  type DjSpeed,
   type DjState,
 } from './plan';
 import { findSections, type SectionKind } from './sections';
@@ -146,9 +145,7 @@ export type DjReport = {
    * is ABOUT to land, with the pick and not with the beat, so its name, its
    * effects and its tempo change together.
    */
-  look?: (look: DjState) => void;
-  /** Just the speed, as it is applied: the web, until it takes `look`. */
-  speed?: (speed: DjSpeed) => void;
+  look: (look: DjState) => void;
 };
 
 export type Director = {
@@ -246,9 +243,8 @@ export function runDirector<S extends { id: string }>({
   let look = restState();
   const applyMove = (move: Partial<DjState>) => {
     deck.apply(move);
-    if (move.speed) report.speed?.(move.speed);
     look = { ...look, ...move };
-    report.look?.(look);
+    report.look(look);
     // Whatever the move did to the loudness the leveller takes back —
     // gradually, so it never reads as a jump.
     deck.setLevelDb(djLevelDb(deck.shape()), levelRampS);
@@ -694,7 +690,7 @@ export function runDirector<S extends { id: string }>({
       // Nothing of the old set's may fire in the meantime.
       next = segment.mix.moves.length;
       landingSet = true;
-      report.look?.(stateAt(segment.mix, position + waitS));
+      report.look(stateAt(segment.mix, position + waitS));
       const timer = setTimeout(
         () => {
           timers.delete(timer);

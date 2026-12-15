@@ -1081,6 +1081,14 @@ export const audioEngine = {
     return { analyser: graph.analyser, context };
   },
 
+  /**
+   * The sound as the element hands it over, before any shaping, or null. Only
+   * the web may listen here: a browser can send one node to two places.
+   */
+  getSource(): AudioNode | null {
+    return graph?.mediaSource ?? null;
+  },
+
   /** Drop the previous sound's nodes so reloads don't accumulate orphans. */
   teardownGraph(): void {
     if (!graph) return;

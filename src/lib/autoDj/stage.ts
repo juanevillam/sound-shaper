@@ -1,39 +1,12 @@
 // ---------------------------------------------------------------------------
-// AUTO DJ — WHAT IS COMING, for the DJ's screen. Pure reads of the stage the
-// director publishes (`DjStage`) at a playhead, shared by the app and the web.
+// AUTO DJ — THE BEAT, for the DJ's lights, and a shuffle's sweep. Pure reads of
+// the stage the director publishes (`DjStage`), shared by the app and the web.
 // ---------------------------------------------------------------------------
 
 import { EIGHT_D_LEVELS, type EffectLevel } from '../shapeDsp';
 
 import { type DjStage } from './director';
 import { type DjState } from './plan';
-import { type SectionKind } from './sections';
-
-/** A part of the song, or the cut: the segment ending. */
-export type DjCue = {
-  what: SectionKind | 'cut';
-  /** Bars where the sound has a pulse, else seconds of the sound. */
-  unit: 'bars' | 'seconds';
-  count: number;
-};
-
-/** A part this close is already here. */
-const ARRIVED_S = 0.05;
-
-/** The next thing to happen after `positionS`. */
-export function nextCue(stage: DjStage, positionS: number): DjCue {
-  const next = stage.sections.find(
-    s =>
-      s.startS > positionS + ARRIVED_S && s.startS < stage.endS - ARRIVED_S * 2,
-  );
-  const aheadS = Math.max(0, (next?.startS ?? stage.endS) - positionS);
-  const unitS = stage.beatS > 0 ? stage.beatS * 4 : 1;
-  return {
-    what: next?.kind ?? 'cut',
-    unit: stage.beatS > 0 ? 'bars' : 'seconds',
-    count: Math.max(1, Math.ceil(aheadS / unitS - 0.01)),
-  };
-}
 
 /** A beat worth showing. */
 export type Pulse = {
@@ -137,13 +110,6 @@ export function pulseGait(look: DjState | null): PulseGait {
     lapS: eightD === 'off' ? 1 : EIGHT_D_LEVELS[eightD].periodSeconds / 2,
   };
 }
-
-/** How many pads away, in rings — what a beat travels outward through. */
-export const padDistance = (a: number, b: number, columns: number): number =>
-  Math.max(
-    Math.abs(((a - 1) % columns) - ((b - 1) % columns)),
-    Math.abs(Math.floor((a - 1) / columns) - Math.floor((b - 1) / columns)),
-  );
 
 /**
  * THE SHUFFLE'S SWEEP: the pads the light runs over on its way to `to`. It

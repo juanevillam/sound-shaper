@@ -3,9 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { type DjStage } from '../../src/lib/autoDj/director';
 import { restState, rng } from '../../src/lib/autoDj/plan';
 import {
-  nextCue,
   nextPulse,
-  padDistance,
   pulseGait,
   sweepPath,
   sweepTimes,
@@ -26,26 +24,6 @@ const stage: DjStage = {
   ],
   next: null,
 };
-
-describe('nextCue', () => {
-  it('counts whole bars down to the next part', () => {
-    expect(nextCue(stage, 0)).toEqual({ what: 'peak', unit: 'bars', count: 8 });
-    expect(nextCue(stage, 8.1).count).toBe(4);
-    expect(nextCue(stage, 15.5).count).toBe(1);
-  });
-
-  it('counts to the cut once no part is left before it', () => {
-    expect(nextCue(stage, 16)).toEqual({ what: 'cut', unit: 'bars', count: 8 });
-  });
-
-  it('counts seconds for a sound with no pulse', () => {
-    expect(nextCue({ ...stage, beatS: 0 }, 10)).toEqual({
-      what: 'peak',
-      unit: 'seconds',
-      count: 6,
-    });
-  });
-});
 
 describe('nextPulse', () => {
   it('falls on the beat, and means most where a drop arrives', () => {
@@ -116,12 +94,6 @@ describe('pulseGait', () => {
 });
 
 describe('the pads', () => {
-  it('measures distance in rings', () => {
-    expect(padDistance(1, 1, 7)).toBe(0);
-    expect(padDistance(1, 9, 7)).toBe(1);
-    expect(padDistance(1, 70, 7)).toBe(9);
-  });
-
   it('sweeps over other pads and lands on the one asked for, slowing down', () => {
     const path = sweepPath(42, 70, 14, rng(1));
     expect(path).toHaveLength(14);
