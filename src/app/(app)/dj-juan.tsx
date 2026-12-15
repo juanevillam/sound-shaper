@@ -12,7 +12,7 @@ import { DjFamilyHeads, DjPadGrid } from '@/components/player/DjPadGrid';
 import { SheetScreen } from '@/components/ui/SheetScreenIos';
 import { SKELETON_DELAY_MS } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Text';
-import { SCREEN_PADDING, useAppTheme, withAlpha } from '@/core';
+import { SCREEN_PADDING, useAppTheme } from '@/core';
 import { useI18n } from '@/i18n';
 import type { EffectLevel } from '@/lib/audioEngine';
 import { GRID_MIN_HEIGHT } from '@/lib/autoDj/pads';
@@ -30,6 +30,8 @@ import { useDjHoverStore } from '@/store/djHover';
 import { usePlayerStore } from '@/store/player';
 import { styleLabel } from '@/store/shaper';
 import {
+  CARD_RADIUS,
+  CONTINUOUS_CURVE,
   HeaderGlyphButtonIos,
   HeaderGlyphGroupIos,
   SHEET_CONTENT_TOP,
@@ -57,6 +59,12 @@ import {
 /** A shuffle's light: how many pads it crosses, and for how long. */
 const SWEEP_STEPS = 14;
 const SWEEP_MS = 900;
+
+/**
+ * Between the card, the pads and the control under them: near the 36 Shape has
+ * between its cards. At 14 the three ran together (Juan, 2026-12-15).
+ */
+const BLOCK_GAP = 28;
 
 type Effects = Pick<
   DjState,
@@ -153,7 +161,9 @@ function Readout({
     fontVariant: ['tabular-nums' as const],
   };
   return (
-    <View>
+    <View
+      style={[styles.card, styles.info, { backgroundColor: colors.sheetField }]}
+    >
       <View style={styles.line}>
         <Text
           doNotTranslate
@@ -196,23 +206,6 @@ function Readout({
         text={line}
       />
     </View>
-  );
-}
-
-/**
- * THREE PLACES, TWO LINES (Juan, 2026-12-15): what is playing, the pads, and
- * what he mixes. As wide as the pads, the way Shape's own lines stop at its
- * content: edge to edge was tried, and cut the sheet in three.
- */
-function Divider() {
-  const { colors } = useAppTheme();
-  return (
-    <View
-      style={[
-        styles.divider,
-        { backgroundColor: withAlpha(colors.onSurface, 0.2) },
-      ]}
-    />
   );
 }
 
@@ -329,7 +322,6 @@ export default function DjJuanScreen() {
       {/* Above the scroll, so the set that plays is named wherever it is. */}
       <View style={styles.head}>
         <Readout active={active} cursor={cursor} />
-        <Divider />
         <DjFamilyHeads shown={cursor ?? active} />
       </View>
       {/* A VIEW OF ITS OWN, NEVER COLLAPSED. react-native-screens looks for a
@@ -341,7 +333,7 @@ export default function DjJuanScreen() {
           contentContainerStyle={styles.content}
           contentInsetAdjustmentBehavior="never"
           onLayout={({ nativeEvent: { layout } }) =>
-            setScrolls(layout.height - 14 < GRID_MIN_HEIGHT)
+            setScrolls(layout.height - BLOCK_GAP < GRID_MIN_HEIGHT)
           }
           showsVerticalScrollIndicator={false}
           // A pad swells past the edge of the grid.
@@ -363,7 +355,6 @@ export default function DjJuanScreen() {
       <View
         style={[styles.deck, { paddingBottom: Math.max(insets.bottom, 16) }]}
       >
-        <Divider />
         <SwiftUIHost style={styles.modes}>
           <Picker
             selection={mode}
@@ -384,17 +375,23 @@ export default function DjJuanScreen() {
   );
 }
 
+// WHAT IS PLAYING IS ON A CARD, the sheet's own grouped one, as the trophies'
+// summary is (Juan, 2026-12-15: loose on the sheet it looked thrown in). The
+// control under the pads is not: nothing in the app puts a card round one
+// control, and it has its own track. Dividers were tried first and turned down.
 const styles = StyleSheet.create({
+  card: { ...CONTINUOUS_CURVE, borderRadius: CARD_RADIUS },
   content: {
     flexGrow: 1,
-    paddingBottom: 14,
+    paddingBottom: BLOCK_GAP,
     paddingHorizontal: SCREEN_PADDING,
   },
-  deck: { gap: 14, paddingHorizontal: SCREEN_PADDING },
-  divider: { height: StyleSheet.hairlineWidth },
+  deck: { paddingHorizontal: SCREEN_PADDING },
+  info: { paddingBottom: 14, paddingHorizontal: 20, paddingTop: 12 },
   doing: { marginTop: 4 },
   head: {
-    gap: 14,
+    gap: BLOCK_GAP,
+    paddingBottom: 4,
     paddingHorizontal: SCREEN_PADDING,
     paddingTop: SHEET_CONTENT_TOP,
   },

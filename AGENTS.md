@@ -1245,8 +1245,9 @@ the next beat. Rules a set must keep are in `test/unit/autoDjSetLibrary.test.ts`
 **THE SCREEN** (`app/dj-juan.tsx`, stacked over Shape; every way into Shape
 opens Shape first, so there is always a sheet under his).
 
-- The bar is Clips': ✕ leading, Stop and Shuffle trailing. Then the readout, a
-  divider as wide as the grid, the pads, a divider, This Sound / All Sounds.
+- The bar is Clips': ✕ leading, Stop and Shuffle trailing. Then the readout on
+  a grouped card, the pads, and This Sound / All Sounds on the bare sheet, with
+  28pt between them.
 - Number, name, effects and BPM change together, with the pick and not with the
   beat (`DjReport.look`).
 - The Shape sheet shows the person's OWN shape while he mixes, and touching a
@@ -1283,7 +1284,8 @@ building one held the JS thread 50 to 80 ms in the middle of its own animation.
 Turned down, so nobody rebuilds them: a pulse on every beat, a colour aurora,
 dots or drifting light behind the pads, one ring every eight bars, a glow
 resting round the playing pad, a monospaced font, "Next: Drop in 4 bars",
-Shuffle and Stop under the grid, edge-to-edge dividers, and 77 sets.
+Shuffle and Stop under the grid, dividers round the grid, a card round This
+Sound / All Sounds, 14pt between the blocks, and 77 sets.
 
 **WHAT BOTH PLATFORMS DRAW IS SHARED, AND HAS NO PLATFORM IN IT** (2026-12-15):
 the scopes' curves, poses and fades (`lib/shapeScopes.ts`), the pads and their
