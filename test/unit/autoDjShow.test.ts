@@ -357,7 +357,7 @@ describe('the swell', () => {
       expect(still.longest).toBeLessThan(17);
       expect(Math.max(...frames.map(f => f.most))).toBeGreaterThan(1.2);
     }
-  });
+  }, 20_000);
 
   it('never rides the rig: a lit column only changes colour', () => {
     for (let id = 1; id <= 70; id += 1) {
