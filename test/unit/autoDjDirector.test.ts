@@ -17,7 +17,13 @@ import { djSet } from '../../src/lib/autoDj/setLibrary';
 type S = { id: string };
 const TICK_MS = 100;
 
-const makeNight = (mode: 'sound' | 'all', setId = 1, ids = 'abcde') => {
+const makeNight = (
+  mode: 'sound' | 'all',
+  setId = 1,
+  ids = 'abcde',
+  /** Sounds that cannot be read, for as long as they are in here. */
+  unreadable = new Set<string>(),
+) => {
   const sounds: S[] = [...ids].map(id => ({ id }));
   const maps = new Map(
     sounds.map((s, i) => [s.id, songOf([128, 92, 140, 104, 0][i % 5])]),
@@ -43,6 +49,7 @@ const makeNight = (mode: 'sound' | 'all', setId = 1, ids = 'abcde') => {
     levels: [] as number[],
     applied: 0,
     looks: [] as DjState[],
+    status: '',
   };
   const load = (sound: S, atS: number) =>
     set({ current: sound, loadNonce: state.loadNonce + 1, position: atS });
@@ -54,7 +61,8 @@ const makeNight = (mode: 'sound' | 'all', setId = 1, ids = 'abcde') => {
       return () => listeners.delete(listener);
     },
     library: () => sounds,
-    readMap: async sound => maps.get(sound.id) ?? null,
+    readMap: async sound =>
+      unreadable.has(sound.id) ? null : (maps.get(sound.id) ?? null),
     playFromTop: () => set({ position: 0, playing: true }),
     seek: position => set({ position }),
     cue: (sound, atS) => {
@@ -76,7 +84,9 @@ const makeNight = (mode: 'sound' | 'all', setId = 1, ids = 'abcde') => {
     mode,
     setId,
     report: {
-      status: () => {},
+      status: status => {
+        log.status = status;
+      },
       progress: () => {},
       stage: stage => {
         if (stage) log.stages.push(stage);
@@ -220,6 +230,52 @@ describe('the director', () => {
     await night.run(200);
     expect(night.state().playing).toBe(true);
     expect(night.log.cues.length).toBeGreaterThan(0);
+  });
+
+  it('says so when the sound cannot be read, and a pick tries again', async () => {
+    const unreadable = new Set(['a']);
+    const night = makeNight('sound', 1, 'abcde', unreadable);
+    ({ director } = night);
+    await night.run(2);
+    expect(night.log.status).toBe('failed');
+    night.director.playSet(9);
+    await night.run(1);
+    expect(night.log.status).toBe('failed');
+    unreadable.clear();
+    night.director.playSet(9);
+    await night.run(1);
+    expect(night.log.status).toBe('mixing');
+    expect(night.log.stages.at(-1)?.setId).toBe(9);
+  });
+
+  it('cuts to a sound it could read when the playing one fails', async () => {
+    const night = makeNight('all', 1, 'abcde', new Set(['a']));
+    ({ director } = night);
+    await night.run(5);
+    expect(night.log.status).toBe('mixing');
+    expect(night.log.cues).toHaveLength(1);
+    expect(night.log.cues[0].id).not.toBe('a');
+    await night.run(600);
+    expect(night.state().playing).toBe(true);
+    expect(night.log.cues.map(c => c.id)).not.toContain('a');
+  });
+
+  it('starts nothing over a pause', async () => {
+    const night = makeNight('all', 1, 'abcde', new Set(['a']));
+    ({ director } = night);
+    night.set({ playing: false });
+    await night.run(5);
+    expect(night.log.cues).toHaveLength(0);
+    night.set({ playing: true });
+    await night.run(5);
+    expect(night.log.cues).toHaveLength(1);
+  });
+
+  it('says so when nothing in the library can be read', async () => {
+    const night = makeNight('all', 1, 'abc', new Set('abc'));
+    ({ director } = night);
+    await night.run(5);
+    expect(night.log.status).toBe('failed');
   });
 
   it('touches nothing after it is stopped', async () => {

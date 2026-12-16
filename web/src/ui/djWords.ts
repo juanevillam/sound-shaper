@@ -33,6 +33,16 @@ const effectsLine = ({
     .filter(Boolean)
     .join(' + ') || t('player.style.original');
 
+/** "Set 12, Neon, Echo": a pad, said aloud. */
+export const padName = (id: number): string => {
+  const { family, name } = djSet(id);
+  return t('player.dj.pad', {
+    n: String(id),
+    name,
+    family: t(`player.dj.family.${family}`),
+  });
+};
+
 /** How long a wait lasts before it is worth a word: the app's own. */
 export const LONG_WAIT_MS = 400;
 
@@ -44,7 +54,7 @@ const HOVERS = '(hover: hover) and (pointer: fine)';
  * which is being passed over (`sweeping`) or is the one that plays.
  */
 export const djReadout = (
-  { look, mode, on, ready, stage, total }: AutoDjState,
+  { look, mode, on, ready, stage, status, total }: AutoDjState,
   shown: number | null,
   sweeping: boolean,
   /** He has been reading for `LONG_WAIT_MS`. */
@@ -65,6 +75,8 @@ export const djReadout = (
   const tempo = bpm
     ? Math.round(bpm * (live?.rate ?? sceneRate(verse, bpm)))
     : null;
+  if (status === 'failed' && !sweeping)
+    return { line: t('player.dj.unread'), tempo };
   if (slow && !sweeping) {
     return {
       line:

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Picker, Text as SwiftUIText } from '@expo/ui/swift-ui';
-import { controlSize, pickerStyle, tag } from '@expo/ui/swift-ui/modifiers';
+import {
+  accessibilityLabel,
+  controlSize,
+  pickerStyle,
+  tag,
+} from '@expo/ui/swift-ui/modifiers';
 import { Stack, router } from 'expo-router';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,7 +29,6 @@ import {
 import { DJ_SETS, djSet, sceneRate, setNumber } from '@/lib/autoDj/setLibrary';
 import { sweepPath, sweepTimes } from '@/lib/autoDj/stage';
 import { haptics } from '@/lib/haptics';
-import { track } from '@/services/firebase/analytics';
 import { useAutoDjStore } from '@/store/autoDj';
 import { useDjHoverStore } from '@/store/djHover';
 import { usePlayerStore } from '@/store/player';
@@ -55,6 +59,12 @@ import {
 //
 // THE DECK'S CONTROLS ARE THE PLATFORM'S OWN, and so is the bar over it: the
 // futurism is in the pads and the numerals, where nothing has to be learned.
+
+/**
+ * As large as his screen's text grows: the pads take what room is left, and a
+ * name that ran over two lines pushed the bottom rows off the sheet.
+ */
+const READOUT_MAX_SCALE = 1.3;
 
 /** A shuffle's light: how many pads it crosses, and for how long. */
 const SWEEP_STEPS = 14;
@@ -116,6 +126,7 @@ function useReadout(shown: number | null, sweeping: boolean) {
   const look = useAutoDjStore(s => s.look);
   const ready = useAutoDjStore(s => s.ready);
   const total = useAutoDjStore(s => s.total);
+  const failed = useAutoDjStore(s => s.status === 'failed');
   const slow = useLongWait(on && !mixing);
 
   if (shown === null || (!on && !sweeping)) {
@@ -127,6 +138,7 @@ function useReadout(shown: number | null, sweeping: boolean) {
   const tempo = bpm
     ? Math.round(bpm * (live?.rate ?? sceneRate(verse, bpm)))
     : null;
+  if (failed && !sweeping) return { line: t('player.dj.unread'), tempo };
   if (slow && !sweeping) {
     return {
       line:
@@ -167,6 +179,7 @@ function Readout({
       <View style={styles.line}>
         <Text
           doNotTranslate
+          maxFontSizeMultiplier={READOUT_MAX_SCALE}
           text={shown === null ? '000' : setNumber(shown)}
           muted={shown === null}
           style={[
@@ -180,6 +193,7 @@ function Readout({
         <View style={styles.title}>
           <Text
             doNotTranslate
+            maxFontSizeMultiplier={READOUT_MAX_SCALE}
             numberOfLines={1}
             variant="titleLarge"
             style={styles.name}
@@ -189,17 +203,25 @@ function Readout({
             <>
               <Text
                 doNotTranslate
+                maxFontSizeMultiplier={READOUT_MAX_SCALE}
                 variant="titleLarge"
                 style={figures}
                 text={String(tempo)}
               />
-              <Text doNotTranslate muted style={styles.unit} text="BPM" />
+              <Text
+                doNotTranslate
+                maxFontSizeMultiplier={READOUT_MAX_SCALE}
+                muted
+                style={styles.unit}
+                text="BPM"
+              />
             </>
           ) : null}
         </View>
       </View>
       <Text
         doNotTranslate
+        maxFontSizeMultiplier={READOUT_MAX_SCALE}
         muted
         numberOfLines={1}
         style={styles.doing}
@@ -225,10 +247,6 @@ export default function DjJuanScreen() {
 
   const playing = usePlayerStore(s => s.playing);
 
-  useEffect(() => {
-    track({ name: 'open_shape' });
-  }, []);
-
   /** The pad a running shuffle is over, or null. */
   const [cursor, setCursor] = useState<number | null>(null);
   const sweep = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -248,20 +266,35 @@ export default function DjJuanScreen() {
   /** A phone too short for all the pads: they scroll. */
   const [scrolls, setScrolls] = useState(false);
   const [picks, setPicks] = useState(0);
+  // SPOKEN, because what changes is at the other end of the screen.
+  const say = useCallback(
+    (id: number) => {
+      const { family, name } = djSet(id);
+      AccessibilityInfo.announceForAccessibility(
+        t('player.dj.pad')
+          .replace('{n}', String(id))
+          .replace('{name}', name)
+          .replace('{family}', t(`player.dj.family.${family}`)),
+      );
+    },
+    [t],
+  );
   const onPick = useCallback(
     (id: number) => {
+      say(id);
       endSweep();
       haptics.dragMove();
       setPicks(n => n + 1);
       playSet(id);
     },
-    [endSweep, playSet],
+    [endSweep, playSet, say],
   );
 
   const onShuffle = () => {
     endSweep();
     // The set is chosen and on its way at once; the light only catches up.
     const id = shuffle();
+    say(id);
     if (reduceMotion) {
       haptics.selection();
       return;
@@ -361,7 +394,11 @@ export default function DjJuanScreen() {
             onSelectionChange={key => {
               if (isActiveAutoDjMode(key)) setMode(key);
             }}
-            modifiers={[pickerStyle('segmented'), controlSize('large')]}
+            modifiers={[
+              pickerStyle('segmented'),
+              controlSize('large'),
+              accessibilityLabel(t('player.autoDj')),
+            ]}
           >
             {ACTIVE_AUTO_DJ_MODES.map(m => (
               <SwiftUIText key={m} modifiers={[tag(m)]}>

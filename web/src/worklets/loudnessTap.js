@@ -15,6 +15,11 @@ class LoudnessTap extends AudioWorkletProcessor {
     this.sum = 0;
     this.filled = 0;
     this.sent = [];
+    this.listening = true;
+    // Told to stop: a processor that answers true is kept for good.
+    this.port.onmessage = () => {
+      this.listening = false;
+    };
   }
 
   process([input]) {
@@ -39,7 +44,7 @@ class LoudnessTap extends AudioWorkletProcessor {
         this.sent = [];
       }
     }
-    return true;
+    return this.listening;
   }
 }
 

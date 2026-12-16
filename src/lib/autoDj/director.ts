@@ -6,8 +6,9 @@
 //
 // WHAT IT RUNS is a SET (`lib/autoDj/set.ts`): the best parts of the
 // library's sounds, cut together on downbeats. Switched on, it
-//   1. reads every sound in the library, the playing one first (`getSongMap`,
-//      cached after the first time), publishing how far it has got;
+//   1. reads every sound in the library, the playing one first (each
+//      platform's `getSongMap`, cached after the first time), publishing how
+//      far it has got;
 //   2. JOINS the sound that is playing, from the playhead through its next
 //      peak, so the music never stops while the rest is read;
 //   3. once EVERY sound is read, PLANS THE RUN — the whole order through the
@@ -137,7 +138,8 @@ export type DjStage = {
 
 /** What the DJ tells the platform's store. */
 export type DjReport = {
-  status: (status: 'preparing' | 'mixing') => void;
+  /** `failed`: nothing it can read to play. A pick tries again. */
+  status: (status: 'preparing' | 'mixing' | 'failed') => void;
   progress: (ready: number, total: number) => void;
   stage: (stage: DjStage | null) => void;
   /**
@@ -505,6 +507,39 @@ export function runDirector<S extends { id: string }>({
     deck.cue(sound, target.startS);
   };
 
+  /**
+   * THE PLAYING SOUND COULD NOT BE READ (no network, a file that will not
+   * decode). In All Sounds he cuts to one that could; with none to play he says
+   * so. It used to say "Reading the sound…" until he was switched off.
+   */
+  const passOver = () => {
+    const { current, playing } = deck.state();
+    if (segment || cued || !current || !failed.has(current.id)) return;
+    const others = singleSound
+      ? []
+      : pool().filter(p => p.soundId !== current.id);
+    const nextId = others.length
+      ? planOrder(others, null, setTempo, random)[0]
+      : undefined;
+    const nextSound = others.find(p => p.soundId === nextId);
+    if (!nextSound) {
+      if (singleSound || allRead()) report.status('failed');
+      return;
+    }
+    // Paused, the music is not his to start: on the next play.
+    if (!playing) return;
+    upNext = planSegment({
+      next: nextSound,
+      set,
+      seed: Math.floor(random() * 2 ** 31),
+      setTempo,
+      part: 'peak',
+      fromBar: 0,
+      finale: false,
+    });
+    cue();
+  };
+
   /** Read the library (or just the playing sound in `sound` mode), one at a time. */
   let pumping = false;
   const pump = async () => {
@@ -523,8 +558,10 @@ export function runDirector<S extends { id: string }>({
         if (map) maps.set(todo.id, map);
         else failed.add(todo.id);
         publishProgress();
-        if (!segment && !cued) join();
-        else if (!singleSound && allRead() && !order.length) {
+        if (!segment && !cued) {
+          join();
+          passOver();
+        } else if (!singleSound && allRead() && !order.length) {
           // The whole library is read: plan the run, and re-pick what
           // comes next from it unless the cut is already on its way.
           planRun(segment?.soundId ?? null);
@@ -602,6 +639,8 @@ export function runDirector<S extends { id: string }>({
         played.add(seg.soundId);
         next = nextMoveIndex(seg.mix, seg.startS);
         lastPosition = seg.startS;
+        report.status('mixing');
+        publishStage();
         chooseUpNext();
         return;
       }
@@ -629,6 +668,8 @@ export function runDirector<S extends { id: string }>({
           queueMicrotask(() => {
             if (!cancelled && !segment && !cued) join();
           });
+        } else if (failed.has(state.current.id)) {
+          passOver();
         } else {
           void pump();
         }
@@ -638,6 +679,7 @@ export function runDirector<S extends { id: string }>({
     if (state.position !== previous.position) {
       onPosition(state.position, state.playing);
     }
+    if (state.playing && !previous.playing) passOver();
     // A pause stops the clock; whatever was on a timer would land late.
     if (!state.playing && previous.playing) {
       clearTimers();
@@ -665,9 +707,18 @@ export function runDirector<S extends { id: string }>({
         applyMove(stateAt(cued.mix, cued.startS));
         return;
       }
-      // Nothing playing yet: `join` takes it.
+      // Nothing playing yet: `join` takes it. What could not be read gets
+      // another try, since a pick is how somebody asks for one.
       const map = segment ? maps.get(segment.soundId) : undefined;
-      if (!segment || !map) return;
+      if (!segment || !map) {
+        if (failed.size) {
+          failed.clear();
+          report.status('preparing');
+          publishProgress();
+          void pump();
+        }
+        return;
+      }
       segment = restage(segment, set, map);
       setTempo = segment.tempo;
       clearTimers();

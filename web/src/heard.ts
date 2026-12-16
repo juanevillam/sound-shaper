@@ -1,6 +1,6 @@
 import { audioEngine } from '@app/lib/audioEngine';
-import { ANALYSIS_SAMPLE_RATE } from '@app/lib/autoDj/analysis';
 
+import { decodeSound } from './decodeSound';
 import type { Sound } from './library';
 import { playerState, playheadS, subscribePlayer } from './player';
 import { placeIn, songSound, type SongSound } from './songMatch';
@@ -74,20 +74,15 @@ type Place = { atS: number; ctxS: number };
 
 // ── The song's own side of the match ───────────────────────────────────────
 
-/** The last few songs read, a third of a megabyte each. */
+/** The last few songs read, a little over a megabyte each. */
 const songs = new Map<string, Promise<SongSound | null>>();
 const KEPT = 4;
 
-const readSong = ({ id, audioUrl }: Sound): Promise<SongSound | null> => {
+const readSong = (sound: Sound): Promise<SongSound | null> => {
+  const { id } = sound;
   const have = songs.get(id);
   if (have) return have;
-  const read = fetch(audioUrl, { mode: 'cors', credentials: 'omit' })
-    .then(response => response.arrayBuffer())
-    .then(bytes =>
-      new OfflineAudioContext(1, 1, ANALYSIS_SAMPLE_RATE).decodeAudioData(
-        bytes,
-      ),
-    )
+  const read = decodeSound(sound)
     .then(buffer =>
       songSound(
         Array.from({ length: buffer.numberOfChannels }, (_, i) =>
@@ -305,7 +300,9 @@ const listen = (): Ear => {
       stopped = true;
       unsubscribe();
       unplug();
-      if (tap) tap.port.onmessage = null;
+      if (!tap) return;
+      tap.port.onmessage = null;
+      tap.port.postMessage('stop');
     },
   };
 };

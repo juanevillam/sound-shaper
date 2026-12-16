@@ -37,8 +37,9 @@ type Snapshot = Omit<DjState, 'speed'> & { style: StyleId | 'custom' | null };
  * `preparing` — the first sound is being read and nothing is mixed yet.
  * `mixing` — a set is playing. Reading carries on in the background while it
  * does (`ready` of `total`).
+ * `failed` — nothing could be read, so nothing plays. A pick tries again.
  */
-export type AutoDjStatus = 'idle' | 'preparing' | 'mixing';
+export type AutoDjStatus = 'idle' | 'preparing' | 'mixing' | 'failed';
 
 type AutoDjState = {
   on: boolean;

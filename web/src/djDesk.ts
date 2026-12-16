@@ -13,6 +13,7 @@ import {
 import type { ActiveAutoDjMode, DjState } from '@app/lib/autoDj/plan';
 import { pickSet } from '@app/lib/autoDj/setLibrary';
 
+import { decodeSound } from './decodeSound';
 import { djFx, preloadDjFx } from './djFx';
 import { openEar, playingPosition } from './heard';
 import type { Sound } from './library';
@@ -51,7 +52,7 @@ export type AutoDjState = {
   on: boolean;
   /** Kept while he is off, so the next start plays the way the last one did. */
   mode: ActiveAutoDjMode;
-  status: 'idle' | 'preparing' | 'mixing';
+  status: 'idle' | 'preparing' | 'mixing' | 'failed';
   /** The set that is playing (or about to), null until the first one. */
   setId: number | null;
   stage: DjStage | null;
@@ -201,10 +202,8 @@ export const ownedByStyle =
 // ── The song map: decode once, keep the JSON ───────────────────────────────
 
 /**
- * The app decodes the mirrored mp3 at the analysis rate; a browser does the
- * same by decoding through an OfflineAudioContext AT that rate — decodeAudioData
- * resamples to its context's rate. Each sound is fetched once, then its map
- * — small JSON — is kept in localStorage.
+ * Each sound is fetched and decoded once (`decodeSound.ts`), then its map —
+ * small JSON — is kept in localStorage.
  */
 const MAP_KEY = 'soundshaper.songmap.v4.';
 const memory = new Map<string, Promise<SongMap | null>>();
@@ -276,14 +275,7 @@ const compute = async (sound: Sound): Promise<SongMap | null> => {
   const cached = readCached(sound.id);
   if (cached) return cached;
 
-  const bytes = await (
-    await fetch(sound.audioUrl, { mode: 'cors', credentials: 'omit' })
-  ).arrayBuffer();
-  const buffer = await new OfflineAudioContext(
-    1,
-    1,
-    ANALYSIS_SAMPLE_RATE,
-  ).decodeAudioData(bytes);
+  const buffer = await decodeSound(sound);
   return analyzeAsTheApp(buffer.getChannelData(0));
 };
 
