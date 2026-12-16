@@ -1,29 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { GRID_MIN_HEIGHT } from '@app/lib/autoDj/pads';
-import { ACTIVE_AUTO_DJ_MODES, type DjState } from '@app/lib/autoDj/plan';
-import {
-  DJ_SETS,
-  djSet,
-  sceneRate,
-  setNumber,
-} from '@app/lib/autoDj/setLibrary';
-import { sweepPath, sweepTimes } from '@app/lib/autoDj/stage';
+import { ACTIVE_AUTO_DJ_MODES } from '@app/lib/autoDj/plan';
+import { djSet, setNumber } from '@app/lib/autoDj/setLibrary';
 import { useDjHoverStore } from '@app/store/djHover';
 import { create } from 'zustand';
 
 import { prefersReducedMotion } from '../analyser';
-import {
-  playDjSet,
-  setAutoDjMode,
-  shuffleDjSet,
-  stopAutoDj,
-  useAutoDj,
-} from '../autoDj';
+import { useAutoDj } from '../autoDj';
+import { playDjSet, setAutoDjMode, shuffleDjSet, stopAutoDj } from '../djDesk';
 import { t } from '../i18n';
 import { usePlayer } from '../player';
 
 import { DjFamilyHeads, DjPadGrid } from './DjPadGrid';
+import { djReadout, endSweep, LONG_WAIT_MS, runSweep } from './djWords';
 import { ShuffleGlyph, StopGlyph } from './glyphs';
 import { Segmented } from './Segmented';
 
@@ -34,34 +24,19 @@ import { Segmented } from './Segmented';
 
 // ── A shuffle's light, which the bar starts and the pads show ─────────────
 
-const SWEEP_STEPS = 14;
-const SWEEP_MS = 900;
-
 /** The pad a running shuffle is over, or null. */
 const useSweep = create<{ cursor: number | null }>()(() => ({ cursor: null }));
-let sweep: ReturnType<typeof setTimeout>[] = [];
-const endSweep = () => {
-  sweep.forEach(clearTimeout);
-  sweep = [];
-  useSweep.setState({ cursor: null });
+const onSweep = (cursor: number | null) => useSweep.setState({ cursor });
+const stopSweep = () => {
+  endSweep();
+  onSweep(null);
 };
 
 const onShuffle = () => {
-  endSweep();
+  stopSweep();
   // The set is chosen and on its way at once; the light only catches up.
   const id = shuffleDjSet();
-  if (prefersReducedMotion()) return;
-  const path = sweepPath(id, DJ_SETS.length, SWEEP_STEPS, Math.random);
-  useSweep.setState({ cursor: path[0] });
-  sweep = sweepTimes(SWEEP_STEPS, SWEEP_MS).map((ms, i) =>
-    setTimeout(
-      () =>
-        useSweep.setState({
-          cursor: i === SWEEP_STEPS - 1 ? null : path[i + 1],
-        }),
-      ms,
-    ),
-  );
+  if (!prefersReducedMotion()) runSweep(id, onSweep);
 };
 
 /** The bar's trailing pill. Stop keeps its place while he is off, dimmed. */
@@ -83,32 +58,6 @@ export const DjActions = () => {
 
 // ── The readout ───────────────────────────────────────────────────────────
 
-type Effects = Pick<DjState, 'speed' | 'reverb' | 'echo' | 'bass' | 'eightD'> &
-  Partial<Pick<DjState, 'nextRoom'>>;
-
-/** "Ultra Slowed + Reverb" — everything on, by name. */
-const effectsLine = ({
-  bass,
-  echo,
-  eightD,
-  nextRoom = 'off',
-  reverb,
-  speed,
-}: Effects): string =>
-  [
-    speed === 'original' ? null : t(`player.style.${speed}`),
-    reverb === 'off' ? null : t('player.reverb'),
-    echo === 'off' ? null : t('player.echo'),
-    bass === 'off' ? null : t('player.bassBoost'),
-    eightD === 'off' ? null : t('player.eightD'),
-    nextRoom === 'off' ? null : t('player.nextRoom'),
-  ]
-    .filter(Boolean)
-    .join(' + ') || t('player.style.original');
-
-/** How long a wait lasts before it is worth a word: the app's own. */
-const LONG_WAIT_MS = 400;
-
 const useLongWait = (waiting: boolean): boolean => {
   const [long, setLong] = useState(false);
   useEffect(() => {
@@ -122,49 +71,6 @@ const useLongWait = (waiting: boolean): boolean => {
   return long;
 };
 
-/** A hand that hovers is told so; a finger slides. */
-const HOVERS = '(hover: hover) and (pointer: fine)';
-
-/** The line and the tempo belong to the set that is named, always. */
-const useReadout = (shown: number | null, sweeping: boolean) => {
-  const on = useAutoDj(s => s.on);
-  const mode = useAutoDj(s => s.mode);
-  const beatS = useAutoDj(s => s.stage?.beatS ?? 0);
-  const mixing = useAutoDj(s => s.stage !== null);
-  const look = useAutoDj(s => s.look);
-  const ready = useAutoDj(s => s.ready);
-  const total = useAutoDj(s => s.total);
-  const slow = useLongWait(on && !mixing);
-
-  if (shown === null || (!on && !sweeping)) {
-    return {
-      line: t(
-        matchMedia(HOVERS).matches ? 'player.dj.idleHover' : 'player.dj.idle',
-      ),
-      tempo: null,
-    };
-  }
-  const live = mixing && !sweeping ? look : null;
-  const { verse } = djSet(shown);
-  const bpm = beatS > 0 ? 60 / beatS : 0;
-  const tempo = bpm
-    ? Math.round(bpm * (live?.rate ?? sceneRate(verse, bpm)))
-    : null;
-  if (slow && !sweeping) {
-    return {
-      line:
-        mode === 'all' && total > 0
-          ? t('player.dj.readingLibrary', {
-              ready: String(ready),
-              total: String(total),
-            })
-          : t('player.dj.readingSound'),
-      tempo,
-    };
-  }
-  return { line: effectsLine(live ?? verse), tempo };
-};
-
 function Readout({
   active,
   cursor,
@@ -175,7 +81,9 @@ function Readout({
   const hover = useDjHoverStore(s => s.id);
   const shown = hover ?? cursor ?? active;
   const sweeping = cursor !== null || (hover !== null && hover !== active);
-  const { line, tempo } = useReadout(shown, sweeping);
+  const dj = useAutoDj(s => s);
+  const slow = useLongWait(dj.on && dj.stage === null);
+  const { line, tempo } = djReadout(dj, shown, sweeping, slow);
   return (
     <div className="dj-readout">
       <span className={shown === null ? 'dj-number is-idle' : 'dj-number'}>
@@ -207,10 +115,10 @@ export function DjForm({ onClose }: { onClose: () => void }) {
   const playing = usePlayer(s => s.playing);
   const cursor = useSweep(s => s.cursor);
   const [picks, setPicks] = useState(0);
-  useEffect(() => endSweep, []);
+  useEffect(() => stopSweep, []);
 
   const onPick = (id: number) => {
-    endSweep();
+    stopSweep();
     setPicks(n => n + 1);
     playDjSet(id);
   };

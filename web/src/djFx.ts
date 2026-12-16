@@ -1,9 +1,7 @@
-import downlifterUrl from '@app/../assets/sounds/dj-downlifter.mp3';
-import reverseCymbalUrl from '@app/../assets/sounds/dj-reverse-cymbal.mp3';
-import riserUrl from '@app/../assets/sounds/dj-riser.mp3';
-import zapUrl from '@app/../assets/sounds/dj-zap.mp3';
 import { audioEngine } from '@app/lib/audioEngine';
 import { synthFx, type FxName } from '@app/lib/autoDj/fx';
+
+import { DJ_FX_URLS as URLS } from './djFxUrls';
 
 /**
  * AUTO DJ'S SOUNDS, PLAYED — the app's `lib/djFx.ts` on the browser's own
@@ -16,13 +14,6 @@ import { synthFx, type FxName } from '@app/lib/autoDj/fx';
  * music's chain, so a transition sound rings on across a cut while the
  * music's graph is torn down and rebuilt under it.
  */
-
-const URLS: Record<FxName, string> = {
-  riser: riserUrl,
-  reverseCymbal: reverseCymbalUrl,
-  downlifter: downlifterUrl,
-  zap: zapUrl,
-};
 
 const sampleBuffers: Partial<Record<FxName, AudioBuffer>> = {};
 const decoding: Partial<Record<FxName, Promise<AudioBuffer>>> = {};

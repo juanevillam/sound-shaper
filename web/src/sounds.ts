@@ -17,8 +17,8 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 
-import { forgetSongMap } from './autoDj';
 import { forgetClipsOfSound } from './clips';
+import { forgetSongMap } from './djDesk';
 import { auth, db } from './firebase';
 import type { Sound } from './library';
 import { destroyAsset, uploadAudio, uploadImage, type Asset } from './media';

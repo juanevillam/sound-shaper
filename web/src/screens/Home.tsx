@@ -11,7 +11,7 @@ import { t } from '../i18n';
 import { useAddTilePosition, useLibrary, type Sound } from '../library';
 import { resetPlayer, usePlayer } from '../player';
 import { leadPosition } from '../sounds';
-import { useStyleDirector } from '../style';
+import { fitStyles } from '../style';
 import { useTrophySystem } from '../trophies';
 import { AccountForm } from '../ui/AccountForm';
 import { PlayerBackdrop } from '../ui/Backdrop';
@@ -216,7 +216,7 @@ export function Home({ user }: { user: User }) {
 
   // DJ Juan mixes whatever is open, and a Style fits each sound as it comes.
   useAutoDjDirector();
-  useStyleDirector();
+  useEffect(fitStyles, []);
 
   const leaveIn = <T extends Entry>(
     setStack: React.Dispatch<React.SetStateAction<Layer<T>[]>>,

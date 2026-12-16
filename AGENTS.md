@@ -1314,6 +1314,15 @@ lens (`lib/autoDj/pads.ts`), their relief (`lib/autoDj/relief.ts`), and the show
 iOS and the web each only stroke and move what those say. Change a number
 there, never in a component.
 
+**juanevillam.com PLAYS THE SAME FILES** (2026-12-15). Its Songs player has no
+React, so whatever the web's Shape and DJ Juan do that React does not need is a
+plain module, and the components are thin over it: `web/src/{shape,djDesk,heard,
+songMatch,style,djFx,haptics}.ts` and `web/src/ui/{padStage,padHand,padLights,
+sheetPull,scopeBox,tabRail,shapeWords,djWords}.ts`. The portfolio's
+`scripts/sync-shaper-website.mjs` copies them, with the `src/lib` files under
+them, into the website. So: no React and no Firebase in those files, and after
+changing one, sync the website.
+
 **ON THE WEB** (`web/src/ui/{ShapePanel,DjForm,DjPadGrid}.tsx`) the screens are
 these, and three things are its own:
 

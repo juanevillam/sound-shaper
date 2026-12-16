@@ -11,23 +11,13 @@ import { djSet } from '@app/lib/autoDj/setLibrary';
 import { RATE_RANGE, rateLabel, RATE_STEP } from '@app/lib/player';
 import {
   EFFECT_LEVELS,
-  EIGHT_D_LEVELS,
   EQ_BANDS,
   EQ_MAX_DB,
   EQ_MIN_DB,
   EQ_PRESETS,
   type EffectLevel,
 } from '@app/lib/shapeDsp';
-import { SHAPE_EFFECTS, type ShapeEffect } from '@app/lib/shapeEffects';
-import {
-  bassBoostDb,
-  echoTapDb,
-  eqExtremeDb,
-  eqLevel,
-  formatSignedDb,
-  nextRoom1kDb,
-  reverbDecayLabel,
-} from '@app/lib/shapeScopes';
+import { formatSignedDb } from '@app/lib/shapeScopes';
 import {
   isStyleId,
   STYLE_IDS,
@@ -36,51 +26,39 @@ import {
 } from '@app/lib/styles';
 
 import { prefersReducedMotion } from '../analyser';
-import { byHand, ownedByStyle, useAutoDj } from '../autoDj';
+import { useAutoDj } from '../autoDj';
+import { byHand, ownedByStyle } from '../djDesk';
 import { locale, t, useLocale } from '../i18n';
 import {
   applyStyle,
   clearEffects,
   playerState,
-  presetOf,
   setBand,
-  setBass,
-  setEcho,
-  setEightD,
+  setEffect,
   setKeepPitch,
-  setNextRoom,
   setPreset,
   setRate,
-  setReverb,
   setStyleIntensity,
   usePlayer,
-  type PlayerState,
 } from '../player';
+import { presetOf } from '../shape';
 import { knownBpm } from '../style';
 
 import { ChevronRightGlyph } from './glyphs';
-import {
-  BassBoostScope,
-  EchoScope,
-  EightDScope,
-  EqScope,
-  NextRoomScope,
-  ReverbScope,
-  ScopeBox,
-} from './Scopes';
+import { Scope } from './Scopes';
 import { Segmented } from './Segmented';
-
-/** A Style's name: null is Original, `'custom'` one taken apart by hand. */
-const styleLabel = (style: PlayerState['style']): string =>
-  style === 'custom'
-    ? t('player.shape.custom')
-    : t(`player.style.${style ?? 'original'}`);
-const levelLabel = (level: EffectLevel): string =>
-  t(`player.shape.levels.${level}`);
-const presetLabel = (preset: string): string =>
-  preset === 'custom'
-    ? t('player.shape.custom')
-    : t(`player.eq.presets.${preset}`);
+import {
+  bandHz,
+  inspected,
+  INSPECTOR_KEYS,
+  levelIn,
+  levelLabel,
+  presetLabel,
+  shapeSummary,
+  TAB_FILL,
+  type InspectorKey,
+} from './shapeWords';
+import { tabKey, tabRail, type TabRail } from './tabRail';
 
 /** The shape, a field at a time: the store changes with every frame played. */
 const useShape = () => ({
@@ -101,63 +79,16 @@ const useShape = () => ({
  * speaks for the speed and the pitch it set; every add-on prints beside it.
  */
 export function useShapeSummary(): string {
-  const {
-    bass,
-    echo,
-    eightD,
-    gains,
-    keepPitch,
-    nextRoom,
-    rate,
-    reverb,
-    style,
-  } = useShape();
-  const preset = presetOf(gains);
+  const shape = useShape();
   const djOn = useAutoDj(s => s.on);
-
   // While the DJ mixes, every value below is his, not the person's.
-  if (djOn) return t('player.autoDj');
-  const styled = isStyleId(style);
-  return (
-    [
-      styled ? styleLabel(style) : null,
-      preset === 'flat' ? null : presetLabel(preset),
-      styled || rate === 1 ? null : rateLabel(rate, locale),
-      styled || rate === 1 || keepPitch ? null : t('player.shape.pitchOff'),
-      echo === 'off' ? null : t('player.echo'),
-      reverb === 'off' ? null : t('player.reverb'),
-      bass === 'off' ? null : t('player.bassBoost'),
-      eightD === 'off' ? null : t('player.eightD'),
-      nextRoom === 'off' ? null : t('player.nextRoom'),
-    ]
-      .filter(Boolean)
-      .join(' · ') || t('player.shape.none')
-  );
+  return djOn ? t('player.autoDj') : shapeSummary(shape);
 }
 
 // ── The inspector's tabs ──────────────────────────────────────────────────
 
-type InspectorKey = 'eq' | ShapeEffect;
-const INSPECTOR_KEYS: readonly InspectorKey[] = ['eq', ...SHAPE_EFFECTS];
-
-/** How fast an edge of the tabs goes along, and after how long a rest. */
-const ALONG_PX_S = 240;
-const ALONG_AFTER_MS = 150;
-
-/**
- * A SEGMENTED CONTROL THAT SCROLLS — the app's `ShapeTilesIos`: one capsule, a
- * thumb that slides, edges that fade while there are more tabs past them, and
- * the selected one centred. A tab that is on is filled, and how full says how
- * strong it is.
- */
-/** How full a tab is. No stronger: the label over it has to stay readable. */
-const TAB_FILL: Record<EffectLevel, number> = {
-  off: 0,
-  low: 0.18,
-  medium: 0.35,
-  high: 0.55,
-};
-
+/** The app's `ShapeTilesIos`. `tabRail.ts` moves it. A tab that is on is
+ *  filled, and how full says how strong it is. */
 function Tabs({
   levelOf,
   onSelect,
@@ -172,117 +103,29 @@ function Tabs({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const thumb = useRef<HTMLSpanElement>(null);
+  const rail = useRef<TabRail | null>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const placed = useRef(false);
   const language = useLocale();
 
-  const readEdges = () => {
-    const el = scroller.current;
-    if (!el) return;
-    const left = el.scrollLeft > 4;
-    const right = el.scrollLeft < el.scrollWidth - el.clientWidth - 4;
-    setEdges(now =>
-      now.left === left && now.right === right ? now : { left, right },
-    );
-  };
-
-  const place = useRef((smooth: boolean) => {
-    const el = scroller.current;
-    const tab = el?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (!el || !tab || !thumb.current) return;
-    thumb.current.style.transition = smooth ? '' : 'none';
-    thumb.current.style.width = `${tab.offsetWidth}px`;
-    thumb.current.style.transform = `translateX(${tab.offsetLeft}px)`;
-    el.scrollTo({
-      left: tab.offsetLeft + tab.offsetWidth / 2 - el.clientWidth / 2,
-      behavior: smooth ? 'smooth' : 'instant',
-    });
-    readEdges();
-  }).current;
-
+  useLayoutEffect(() => {
+    if (!scroller.current || !thumb.current) return;
+    const made = tabRail(scroller.current, thumb.current, setEdges);
+    rail.current = made;
+    return made.stop;
+  }, []);
   // The first placement lands; every later one slides.
   useLayoutEffect(() => {
-    place(placed.current && !prefersReducedMotion());
+    rail.current?.place(placed.current && !prefersReducedMotion());
     placed.current = true;
-  }, [language, place, selected]);
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => place(false));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [place]);
-
-  // ── A mouse's ways along ──
-
-  /** Going along for as long as the pointer rests on an edge. */
-  const going = useRef(0);
-  const stopGoing = () => cancelAnimationFrame(going.current);
-  useEffect(() => stopGoing, []);
-  const goAlong = (by: 1 | -1) => {
-    stopGoing();
-    const el = scroller.current;
-    if (!el || prefersReducedMotion()) return;
-    let at = el.scrollLeft;
-    let last = performance.now();
-    const step = (now: number) => {
-      at += by * ALONG_PX_S * Math.min(0.05, (now - last) / 1000);
-      last = now;
-      el.scrollLeft = at;
-      // At the end its arrow goes, and nothing says the pointer has left it.
-      if (at > 0 && at < el.scrollWidth - el.clientWidth)
-        going.current = requestAnimationFrame(step);
-    };
-    // Not for a pointer only passing over.
-    const from = performance.now();
-    const wait = (now: number) => {
-      last = now;
-      going.current = requestAnimationFrame(
-        now - from < ALONG_AFTER_MS ? wait : step,
-      );
-    };
-    going.current = requestAnimationFrame(wait);
-  };
-  const jumpAlong = (by: 1 | -1) => {
-    stopGoing();
-    const el = scroller.current;
-    el?.scrollBy({
-      left: by * el.clientWidth * 0.6,
-      behavior: prefersReducedMotion() ? 'instant' : 'smooth',
-    });
-  };
-
-  /** Held and dragged, as a finger would; let go without moving, a click. */
-  const dragged = useRef(false);
-  const grab = (e: React.PointerEvent) => {
-    dragged.current = false;
-    const el = scroller.current;
-    if (!el || e.pointerType !== 'mouse' || e.button) return;
-    const from = { x: e.clientX, left: el.scrollLeft };
-    const move = (now: PointerEvent) => {
-      const by = now.clientX - from.x;
-      if (Math.abs(by) > 4) dragged.current = true;
-      if (dragged.current) el.scrollLeft = from.left - by;
-    };
-    const drop = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', drop);
-      window.removeEventListener('pointercancel', drop);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', drop);
-    window.addEventListener('pointercancel', drop);
-  };
+  }, [language, selected]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    const now = INSPECTOR_KEYS.indexOf(selected);
-    const last = INSPECTOR_KEYS.length - 1;
-    const next = {
-      ArrowRight: now === last ? 0 : now + 1,
-      ArrowLeft: now === 0 ? last : now - 1,
-      Home: 0,
-      End: last,
-    }[e.key];
+    const next = tabKey(
+      e.key,
+      INSPECTOR_KEYS.indexOf(selected),
+      INSPECTOR_KEYS.length,
+    );
     if (next === undefined) return;
     e.preventDefault();
     onSelect(INSPECTOR_KEYS[next]);
@@ -302,11 +145,9 @@ function Tabs({
         ]
           .filter(Boolean)
           .join(' ')}
-        onPointerDown={grab}
         role="tablist"
         aria-label={t('player.shape.title')}
         onKeyDown={onKeyDown}
-        onScroll={readEdges}
       >
         <span ref={thumb} className="tabs-thumb" aria-hidden="true" />
         {INSPECTOR_KEYS.map(key => (
@@ -321,7 +162,7 @@ function Tabs({
             tabIndex={key === selected ? 0 : -1}
             style={{ '--full': TAB_FILL[levelOf(key)] } as React.CSSProperties}
             onClick={() => {
-              if (!dragged.current) onSelect(key);
+              if (!rail.current?.wasDragged()) onSelect(key);
             }}
           >
             {t(`player.shape.tiles.${key}`)}
@@ -338,9 +179,9 @@ function Tabs({
               className={`tabs-more ${by < 0 ? 'is-left' : 'is-right'}`}
               tabIndex={-1}
               aria-hidden="true"
-              onPointerEnter={() => goAlong(by)}
-              onPointerLeave={stopGoing}
-              onClick={() => jumpAlong(by)}
+              onPointerEnter={() => rail.current?.goAlong(by)}
+              onPointerLeave={() => rail.current?.stopGoing()}
+              onClick={() => rail.current?.jumpAlong(by)}
             >
               <ChevronRightGlyph />
             </button>
@@ -426,37 +267,6 @@ const Slider = ({
   />
 );
 
-const bandHz = (hz: number) => (hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`);
-
-const SETTERS: Record<ShapeEffect, (level: EffectLevel) => void> = {
-  echo: level => setEcho(level),
-  reverb: level => setReverb(level),
-  bassBoost: level => setBass(level),
-  eightD: level => setEightD(level),
-  nextRoom: level => setNextRoom(level),
-};
-const SCOPES = {
-  echo: EchoScope,
-  reverb: ReverbScope,
-  bassBoost: BassBoostScope,
-  eightD: EightDScope,
-  nextRoom: NextRoomScope,
-};
-/** What an effect's level comes to, in its own unit. */
-const metaOf: Record<
-  ShapeEffect,
-  (level: Exclude<EffectLevel, 'off'>) => string
-> = {
-  echo: level => formatSignedDb(echoTapDb(level), locale),
-  reverb: level => reverbDecayLabel(level, locale),
-  bassBoost: level => formatSignedDb(bassBoostDb(level), locale),
-  eightD: level =>
-    t('player.eightDLap', {
-      seconds: String(EIGHT_D_LEVELS[level].periodSeconds),
-    }),
-  nextRoom: level => formatSignedDb(nextRoom1kDb(level), locale),
-};
-
 /**
  * THE SHAPE SHEET — the app's `shaper.tsx`, card for card: Style and its
  * Intensity, DJ Juan, the speed and the pitch, and the inspector. That file
@@ -478,15 +288,7 @@ export function ShapeForm({
   const intensity = usePlayer(s => s.styleIntensity);
   const djSetId = useAutoDj(s => (s.on ? s.setId : null));
   const { gains, keepPitch, rate, style } = own;
-  const levels: Record<ShapeEffect, EffectLevel> = {
-    echo: own.echo,
-    reverb: own.reverb,
-    bassBoost: own.bass,
-    eightD: own.eightD,
-    nextRoom: own.nextRoom,
-  };
   const preset = presetOf(gains);
-  const shaped = gains.some(g => g !== 0);
 
   /** The tab the card shows. The Equalizer first: it is the one most used. */
   const [selected, setSelected] = useState<InspectorKey>('eq');
@@ -513,19 +315,8 @@ export function ShapeForm({
     );
   };
 
-  const nameOf = (key: InspectorKey) =>
-    t(key === 'eq' ? 'player.eq.title' : `player.${key}`);
-  const valueOf = (key: InspectorKey) =>
-    key === 'eq' ? presetLabel(preset) : levelLabel(levels[key]);
-  const isOn = (key: InspectorKey) =>
-    key === 'eq' ? shaped : levels[key] !== 'off';
-
-  const level = selected === 'eq' ? 'off' : levels[selected];
-  const detail =
-    selected === 'eq'
-      ? shaped && formatSignedDb(eqExtremeDb(gains), locale)
-      : level !== 'off' && metaOf[selected](level);
-  const Scope = selected === 'eq' ? null : SCOPES[selected];
+  const level = selected === 'eq' ? 'off' : levelIn(own, selected);
+  const { about, full, name, on } = inspected(own, selected);
 
   return (
     <>
@@ -611,32 +402,28 @@ export function ShapeForm({
       </section>
 
       <section>
-        <ValueHead
-          title={nameOf(selected)}
-          value={[valueOf(selected), detail].filter(Boolean).join(' · ')}
-          on={isOn(selected)}
-        />
+        <ValueHead title={name} value={full} on={on} />
         <div className="card inspector">
           <Tabs
-            levelOf={key => (key === 'eq' ? eqLevel(gains) : levels[key])}
+            levelOf={key => levelIn(own, key)}
             selected={selected}
             onSelect={setSelected}
-            spoken={key => `${nameOf(key)}, ${valueOf(key)}`}
+            spoken={key => {
+              const { name: its, value } = inspected(own, key);
+              return `${its}, ${value}`;
+            }}
           />
           <div
             role="tabpanel"
             id="shape-inspector"
             aria-labelledby={`shape-tab-${selected}`}
           >
-            <ScopeBox playing={playing}>
-              {width =>
-                Scope ? (
-                  <Scope level={level} playing={playing} width={width} />
-                ) : (
-                  <EqScope gains={gains} playing={playing} width={width} />
-                )
-              }
-            </ScopeBox>
+            <Scope
+              tab={selected}
+              level={level}
+              gains={gains}
+              playing={playing}
+            />
             {selected === 'eq' ? (
               <>
                 <MenuRow
@@ -678,27 +465,21 @@ export function ShapeForm({
               <div className="cell is-segments">
                 <Segmented
                   key={selected}
-                  label={nameOf(selected)}
+                  label={name}
                   options={EFFECT_LEVELS}
                   value={level}
                   labelOf={levelLabel}
-                  onChange={byHand(SETTERS[selected])}
+                  onChange={to => byHand(setEffect)(selected, to)}
                 />
               </div>
             )}
           </div>
         </div>
-        <p className="section-foot">
-          {t(
-            selected === 'eq'
-              ? 'player.eq.description'
-              : `player.${selected}Description`,
-          )}
-        </p>
+        <p className="section-foot">{about}</p>
       </section>
 
       {/* One is turned off where it is; from two on, all of them at once. */}
-      {INSPECTOR_KEYS.filter(isOn).length > 1 && (
+      {INSPECTOR_KEYS.filter(key => levelIn(own, key) !== 'off').length > 1 && (
         <div className="card">
           <button
             type="button"

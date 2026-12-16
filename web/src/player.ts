@@ -7,21 +7,13 @@ import {
   type ClipRange,
   type RepeatMode,
 } from '@app/lib/clipQueue';
-import { snapRate } from '@app/lib/player';
-import { EQ_PRESETS, type EffectLevel } from '@app/lib/shapeDsp';
-import {
-  DEFAULT_STYLE_INTENSITY,
-  isStyleId,
-  styleSettings,
-  type StyleId,
-  type StyleIntensity,
-} from '@app/lib/styles';
 
 import { forgetMemberSince } from './account';
-import { autoDjState } from './autoDj';
 import { forgetClips, getClipsOfSounds, knownClips } from './clips';
+import { autoDjState } from './djDesk';
 import { thumbUrl } from './lib/thumbUrl';
 import type { Sound } from './library';
+import { restingShape, shapeControls, type ShapeState } from './shape';
 import { asHandle, type AudioTagHandle } from './shims/audio-api';
 import { bankSoundDuration } from './sounds';
 import { forgetWaveforms } from './waveform';
@@ -32,7 +24,7 @@ import { forgetWaveforms } from './waveform';
  * per sound, as the app has one <Audio> per load: `createMediaElementSource`
  * takes an element once, and the engine builds a fresh graph for each.
  */
-export type PlayerState = {
+export type PlayerState = ShapeState & {
   /** The library, in grid order — what next and previous walk. */
   queue: Sound[];
   current: Sound | null;
@@ -41,23 +33,6 @@ export type PlayerState = {
   playing: boolean;
   position: number;
   duration: number;
-  rate: number;
-  keepPitch: boolean;
-  gains: number[];
-  echo: EffectLevel;
-  nextRoom: EffectLevel;
-  reverb: EffectLevel;
-  bass: EffectLevel;
-  eightD: EffectLevel;
-  /**
-   * The Style the speed and the pitch are in; `'custom'` once either of them
-   * was then moved by hand, null for none. See the app's `store/shaper.ts`.
-   */
-  style: StyleId | 'custom' | null;
-  /** Kept across picks. */
-  styleIntensity: StyleIntensity;
-  /** The tempo the Style was last fitted to. */
-  styleBpm: number | null;
   /** The clip that is sounding, or parked on: its end stops or repeats. */
   activeClip: (ClipRange & { soundId: string; once?: boolean }) | null;
   repeat: RepeatMode;
@@ -78,8 +53,6 @@ const storedRepeat = (): RepeatMode => {
   }
 };
 
-const FLAT = EQ_PRESETS[0].gains;
-
 const initial: PlayerState = {
   queue: [],
   current: null,
@@ -87,17 +60,7 @@ const initial: PlayerState = {
   playing: false,
   position: 0,
   duration: 0,
-  rate: 1,
-  keepPitch: true,
-  gains: [...FLAT],
-  echo: 'off',
-  nextRoom: 'off',
-  reverb: 'off',
-  bass: 'off',
-  eightD: 'off',
-  style: null,
-  styleIntensity: DEFAULT_STYLE_INTENSITY,
-  styleBpm: null,
+  ...restingShape(),
   activeClip: null,
   repeat: 'off',
   loadNonce: 0,
@@ -483,156 +446,26 @@ export const seek = (seconds: number) => {
 
 // ── The Shape ───────────────────────────────────────────────────────────
 
-export const presetOf = (gains: number[]): string =>
-  EQ_PRESETS.find(p => p.gains.every((g, i) => g === gains[i]))?.i18nKey ??
-  'custom';
-
-export const setPreset = (key: string) => {
-  const preset = EQ_PRESETS.find(p => p.i18nKey === key);
-
-  if (!preset) return;
-  audioEngine.apply(preset.gains);
-  set({ gains: [...preset.gains] });
-};
-
-/** A whole curve at once — Auto DJ's lever, one push for five bands. */
-export const applyGains = (gains: number[]) => {
-  audioEngine.apply(gains);
-  set({ gains: [...gains] });
-};
-
-export const setBand = (index: number, db: number) => {
-  audioEngine.setBandGain(index, db);
-  set({ gains: state.gains.map((g, i) => (i === index ? db : g)) });
-};
-
-/**
- * SAFARI CAN FREEZE ON A SPEED CHANGE. Within about a second of a seek, which
- * is how DJ Juan starts, a new `playbackRate` stops the sound where it is, with
- * the element still saying it plays (measured: 4 times in 4). `play()` starts
- * it again, but only once it has stopped, so it is looked at after each change.
- */
-const CHECK_MS = 250;
-let checks: ReturnType<typeof setTimeout> | undefined;
-const keepGoing = (left = 4) => {
-  clearTimeout(checks);
-  const el = element;
-  if (!el || el.paused || !left) return;
-  const was = el.currentTime;
-  checks = setTimeout(() => {
-    if (el !== element || el.paused) return;
-    if (el.currentTime === was && !el.seeking) void el.play().catch(() => {});
-    keepGoing(left - 1);
-  }, CHECK_MS);
-};
-
-export const setRate = (rate: number) => {
-  const snapped = snapRate(rate);
-
-  if (element) element.playbackRate = snapped;
-  set({ rate: snapped });
-  keepGoing();
-};
-
-export const setKeepPitch = (keepPitch: boolean) => {
-  if (element) element.preservesPitch = keepPitch;
-  set({ keepPitch });
-};
-
-export const setEcho = (level: EffectLevel) => {
-  audioEngine.setEcho(level);
-  set({ echo: level });
-};
-
-export const setNextRoom = (level: EffectLevel) => {
-  audioEngine.setNextRoom(level);
-  set({ nextRoom: level });
-};
-
-export const setReverb = (level: EffectLevel) => {
-  audioEngine.setReverb(level);
-  set({ reverb: level });
-};
-
-export const setBass = (level: EffectLevel) => {
-  audioEngine.setBass(level);
-  set({ bass: level });
-};
-
-export const setEightD = (level: EffectLevel) => {
-  audioEngine.setEightD(level);
-  set({ eightD: level });
-};
-
-/**
- * The Equalizer and the five effects off, all at once. The speed, the pitch and
- * the Style stay: Original is what puts those back.
- */
-export const clearEffects = () => {
-  // Every level passed: `apply` leaves alone what it is not given.
-  audioEngine.apply(FLAT, 'off', 'off', 'off', 'off');
-  audioEngine.setEightD('off');
-  set({
-    gains: [...FLAT],
-    echo: 'off',
-    nextRoom: 'off',
-    reverb: 'off',
-    bass: 'off',
-    eightD: 'off',
-  });
-};
-
-// ── Styles: the app's `store/shaper.ts`, on this store ─────────────────
-
-const applyRecipe = ({
-  rate,
-  keepPitch,
-}: {
-  rate: number;
-  keepPitch: boolean;
-}) => {
-  // The pitch first: Safari takes the pair better that way (`keepGoing`).
-  if (state.keepPitch !== keepPitch) setKeepPitch(keepPitch);
-  if (state.rate !== rate) setRate(rate);
-};
-
-/**
- * Put the sound in a Style, or back to Original with null: the speed and the
- * pitch go to their defaults and every add-on stays. `bpm` is the playing
- * sound's tempo when it is known; `useStyleDirector` refits it when it lands.
- */
-export const applyStyle = (style: StyleId | null, bpm: number | null) => {
-  set({ style, styleBpm: style && bpm });
-  applyRecipe(
-    style
-      ? styleSettings(style, state.styleIntensity, bpm)
-      : { rate: 1, keepPitch: true },
-  );
-};
-
-export const setStyleIntensity = (styleIntensity: StyleIntensity) => {
-  set({ styleIntensity });
-  if (isStyleId(state.style)) applyStyle(state.style, state.styleBpm);
-};
-
-/** The playing sound's tempo is known, or changed with the sound. */
-export const refitStyle = (bpm: number | null) => {
-  if (!isStyleId(state.style)) return;
-  set({ styleBpm: bpm });
-  // Only the rate: the rest of the recipe is already standing.
-  const { rate } = styleSettings(state.style, state.styleIntensity, bpm);
-  if (state.rate !== rate) setRate(rate);
-};
-
-/** The speed or the pitch was moved by hand: the row reads Custom. */
-export const leaveStyle = () => {
-  if (isStyleId(state.style)) set({ style: 'custom' });
-};
-
-/** The Style's name back, with the shape it was taken away with. */
-export const restoreStyle = (style: PlayerState['style']) => {
-  if (state.style !== style) set({ style });
-};
+/** `shape.ts` has them: the website's player is moved by the same ones. */
+export const {
+  applyGains,
+  applyStyle,
+  clearEffects,
+  leaveStyle,
+  refitStyle,
+  restoreStyle,
+  setBand,
+  setBass,
+  setEcho,
+  setEffect,
+  setEightD,
+  setKeepPitch,
+  setNextRoom,
+  setPreset,
+  setRate,
+  setReverb,
+  setStyleIntensity,
+} = shapeControls({ element: () => element, get: () => state, set });
 
 // ── Clips ───────────────────────────────────────────────────────────────
 
