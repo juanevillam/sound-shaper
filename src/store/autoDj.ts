@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import { type DjReport, type DjStage } from '@/lib/autoDj/director';
 import { type ActiveAutoDjMode, type DjState } from '@/lib/autoDj/plan';
-import { pickSet } from '@/lib/autoDj/setLibrary';
+import { ownSet, pickSet } from '@/lib/autoDj/setLibrary';
 import { type StyleId } from '@/lib/styles';
 import { usePlayerStore } from '@/store/player';
 import { useShaperStore } from '@/store/shaper';
@@ -147,7 +147,10 @@ export const useAutoDjStore = create<AutoDjState>()((set, get) => ({
   },
 
   shuffle: () => {
-    const { id } = pickSet(Math.random, recent);
+    const own = get().on
+      ? null
+      : ownSet(usePlayerStore.getState().current?.name);
+    const id = own ?? pickSet(Math.random, recent).id;
     get().playSet(id);
     return id;
   },
