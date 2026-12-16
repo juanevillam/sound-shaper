@@ -17,6 +17,7 @@ import { autoDjState } from '../djDesk';
 
 import { locale, t, useLocale } from '../i18n';
 
+import { padName } from './djWords';
 import { handPads } from './padHand';
 import { lightPads } from './padLights';
 import { padStage, type PadStage } from './padStage';
@@ -97,11 +98,7 @@ const Pads = memo(function Pads({
               data-id={set.id}
               tabIndex={set.id === tabStop ? 0 : -1}
               aria-pressed={set.id === lit}
-              aria-label={t('player.dj.pad', {
-                n: String(set.id),
-                name: set.name,
-                family: t(`player.dj.family.${set.family}`),
-              })}
+              aria-label={padName(set.id)}
               style={
                 {
                   left: `${((set.id - 1) % DJ_COLUMNS) * (100 / DJ_COLUMNS)}%`,

@@ -75,6 +75,28 @@ export function SidePanel({
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
+  // THE KEYBOARD GOES WHERE THE SHEET IS. The front one takes the focus as it
+  // opens, and hands it back as it closes: it used to stay on the page behind,
+  // or on nothing at all.
+  useLayoutEffect(() => {
+    const el = aside.current;
+    if (!open || !el) return;
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      const now = document.activeElement;
+      // Somebody has gone on to something else.
+      if (now && now !== document.body && !el.contains(now)) return;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+  // Raised, because what is still hidden cannot hold it.
+  const isFront = open && raised && depth === 0;
+  useLayoutEffect(() => {
+    const el = aside.current;
+    if (isFront && el && !el.contains(document.activeElement))
+      el.focus({ preventScroll: true });
+  }, [isFront]);
+
   // A new body in the sheet starts at the top with a bare bar.
   useEffect(() => {
     if (form.current) form.current.scrollTop = 0;
@@ -138,6 +160,7 @@ export function SidePanel({
         .filter(Boolean)
         .join(' ')}
       style={style}
+      tabIndex={-1}
       aria-label={title}
       aria-hidden={!open || depth > 0}
       inert={!open || depth > 0}
@@ -156,7 +179,13 @@ export function SidePanel({
         <span className="side-lead">{action}</span>
         <h2>{title}</h2>
         {trailing ?? (
-          <button type="button" className="round" onClick={onClose}>
+          <button
+            type="button"
+            className="round"
+            // Safari leaves buttons out of its Tab order unless told.
+            tabIndex={0}
+            onClick={onClose}
+          >
             <CloseGlyph />
             <span className="sr">{t('common.close')}</span>
           </button>

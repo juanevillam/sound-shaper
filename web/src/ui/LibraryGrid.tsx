@@ -63,6 +63,11 @@ const toCells = (sounds: Sound[], addTilePosition: number | null): Cell[] => {
     : [...cells.slice(0, slot), add, ...cells.slice(slot)];
 };
 
+/** Over the playing tile alone, so a change of speed draws one and not all. */
+const PlayingBars = () => (
+  <Bars live={usePlayer(s => s.playing)} rate={usePlayer(s => s.rate)} />
+);
+
 const SoundTile = ({
   sound,
   onSelect,
@@ -71,8 +76,6 @@ const SoundTile = ({
   onSelect: () => void;
 }) => {
   const isCurrent = usePlayer(s => s.loaded && s.current?.id === sound.id);
-  const playing = usePlayer(s => s.playing);
-  const rate = usePlayer(s => s.rate);
 
   return (
     <button
@@ -86,7 +89,7 @@ const SoundTile = ({
     >
       <span className="tile-art">
         <Artwork artUrl={sound.artUrl} name={sound.name} width={TILE_WIDTH} />
-        {isCurrent && <Bars live={playing} rate={rate} />}
+        {isCurrent && <PlayingBars />}
       </span>
       <span className="tile-name">{sound.name}</span>
       {sound.artist && <span className="tile-sub">{sound.artist}</span>}

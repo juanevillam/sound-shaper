@@ -396,6 +396,7 @@ export function ClipEditor({
       <div className="transport">
         <button
           type="button"
+          tabIndex={0}
           className="glyph skip15"
           onClick={() => skip(-SKIP_S)}
         >
@@ -404,7 +405,12 @@ export function ClipEditor({
             {t('player.clips.skipBack', { s: String(SKIP_S) })}
           </span>
         </button>
-        <button type="button" className="glyph play" onClick={play}>
+        <button
+          type="button"
+          tabIndex={0}
+          className="glyph play"
+          onClick={play}
+        >
           <PlayPauseGlyph playing={playing} />
           <span className="sr">
             {playing ? t('player.pause') : t('player.play')}
@@ -412,6 +418,7 @@ export function ClipEditor({
         </button>
         <button
           type="button"
+          tabIndex={0}
           className="glyph skip15"
           onClick={() => skip(SKIP_S)}
         >

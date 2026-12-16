@@ -64,7 +64,6 @@
      and corners under 8px stay round. */
   --corner-scale: 1;
   --corner-curve: round;
-  --radius: 1rem;
   --gutter: max(1rem, env(safe-area-inset-left));
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --ios-curve: cubic-bezier(0.32, 0.72, 0, 1);
@@ -82,9 +81,7 @@
   --font-sans:
     system-ui, -apple-system, 'SF Pro Text', 'Segoe UI Variable Text',
     'Segoe UI', sans-serif;
-  --phosphor-ink: var(--ink);
   --phosphor-glow: 0 0 6px rgb(184 220 255 / 0.18);
-  --phosphor-drop: drop-shadow(0 0 3.5px rgb(184 220 255 / 0.24));
   color-scheme: dark;
 }
 
@@ -134,9 +131,7 @@
   --google-bg-hover: #f2f2f2;
   --google-ink: #1f1f1f;
   --google-edge: #747775;
-  --phosphor-ink: #000;
   --phosphor-glow: none;
-  --phosphor-drop: none;
   color-scheme: light;
 }
 
@@ -1297,6 +1292,13 @@ button {
   opacity: 1;
 }
 
+/* The smallest phones: the longest name of the three languages, whole. */
+@media (width < 24rem) {
+  .dock-cell {
+    gap: 0.375rem;
+  }
+}
+
 .dock-icon {
   flex: none;
   width: 1.5rem;
@@ -1625,6 +1627,11 @@ button {
   transition:
     transform var(--dur-quick) var(--ease),
     visibility 0s linear var(--dur-quick);
+}
+
+/* The sheet itself is focused as it opens: what is in it shows its own ring. */
+.side:focus {
+  outline: none;
 }
 
 .side::after {
@@ -2101,10 +2108,6 @@ button {
 
 .head-value.is-active {
   color: var(--ink);
-}
-
-.cell-value.is-tabular {
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── The Shape sheet's inspector ── */

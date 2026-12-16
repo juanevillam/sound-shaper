@@ -13,7 +13,13 @@ import { t } from '../i18n';
 import { usePlayer } from '../player';
 
 import { DjFamilyHeads, DjPadGrid } from './DjPadGrid';
-import { djReadout, endSweep, LONG_WAIT_MS, runSweep } from './djWords';
+import {
+  djReadout,
+  endSweep,
+  LONG_WAIT_MS,
+  padName,
+  runSweep,
+} from './djWords';
 import { ShuffleGlyph, StopGlyph } from './glyphs';
 import { Segmented } from './Segmented';
 
@@ -44,7 +50,16 @@ export const DjActions = () => {
   const on = useAutoDj(s => s.on);
   return (
     <span className="glass-pill">
-      <button type="button" tabIndex={0} disabled={!on} onClick={stopAutoDj}>
+      <button
+        type="button"
+        tabIndex={0}
+        disabled={!on}
+        onClick={e => {
+          // Stopped, this one switches off, and the focus would fall to nothing.
+          (e.currentTarget.nextElementSibling as HTMLElement).focus();
+          stopAutoDj();
+        }}
+      >
         <StopGlyph />
         <span className="sr">{t('player.dj.stop')}</span>
       </button>
@@ -101,6 +116,10 @@ function Readout({
         )}
       </span>
       <p>{line}</p>
+      {/* Spoken: what plays, and not what a pointer is passing over. */}
+      <span className="sr" aria-live="polite">
+        {active === null ? '' : dj.status === 'failed' ? line : padName(active)}
+      </span>
     </div>
   );
 }

@@ -88,6 +88,7 @@ const SoundCommit = ({ label }: { label: string }) => {
     <button
       type="button"
       className={busy ? 'round is-commit is-busy' : 'round is-commit'}
+      tabIndex={0}
       disabled={!valid || busy}
       aria-busy={busy || undefined}
       onClick={commitSoundForm}
@@ -97,6 +98,14 @@ const SoundCommit = ({ label }: { label: string }) => {
     </button>
   );
 };
+
+/**
+ * THE SPEED IS HEARD HERE, NOT IN `Home`: dragged, or under DJ Juan's hand, it
+ * changes many times a second, and up there each one drew the library again.
+ */
+const StageBackdrop = (props: { artUrl: string; flowing: boolean }) => (
+  <PlayerBackdrop {...props} rate={usePlayer(s => s.rate)} />
+);
 
 const SkeletonGrid = () => (
   <ul className="grid" aria-busy="true">
@@ -187,7 +196,6 @@ export function Home({ user }: { user: User }) {
   const homeLab = useUiStateLab(s => (UI_STATE_LAB ? s.home : 'live'));
   const current = usePlayer(s => s.current);
   const playing = usePlayer(s => s.playing);
-  const rate = usePlayer(s => s.rate);
   const isDesk = useIsDesktop();
   const [expanded, setExpanded] = useState(false);
   const [toolLayers, setToolLayers] = useState<Layer<ToolEntry>[]>([]);
@@ -396,7 +404,7 @@ export function Home({ user }: { user: User }) {
     body: React.ReactNode;
   } => {
     const close = (
-      <button type="button" className="round" onClick={onClose}>
+      <button type="button" className="round" tabIndex={0} onClick={onClose}>
         <CloseGlyph />
         <span className="sr">{t('common.close')}</span>
       </button>
@@ -655,10 +663,9 @@ export function Home({ user }: { user: User }) {
 
       <div className="stage" inert={stageInert || undefined}>
         <div className="now-column">
-          <PlayerBackdrop
+          <StageBackdrop
             artUrl={current?.artUrl ?? ''}
             flowing={stageFlowing}
-            rate={rate}
           />
           <NowPlaying
             onCollapse={() => setExpanded(false)}

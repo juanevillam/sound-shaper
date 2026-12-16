@@ -63,6 +63,8 @@ function NowScrubber({
           setDragging(null);
         }}
         onKeyUp={e => {
+          // Tab arriving here is a key coming up too, and moves nothing.
+          if (dragging === null) return;
           seek(Number((e.target as HTMLInputElement).value));
           setDragging(null);
         }}

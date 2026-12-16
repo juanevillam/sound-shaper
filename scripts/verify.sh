@@ -15,7 +15,8 @@ cd "$(git rev-parse --show-toplevel)"
 step() { printf '\n▸ %s\n' "$1"; }
 
 audit_critical() {
-  step "npm audit (critical blocks)"
+  step "npm audit, $1 (critical blocks)"
+  cd "$2"
   # A network failure must not block a push; only a real critical finding does.
   out=$(npm audit --omit=dev --audit-level=critical --json 2>/dev/null || true)
   n=$(printf '%s' "$out" | node -e '
@@ -31,6 +32,7 @@ audit_critical() {
   else
     echo "no critical advisories"
   fi
+  cd - >/dev/null
 }
 
 step "prettier --check"
@@ -45,5 +47,6 @@ if [ "$1" != "--quick" ]; then
   step "media-worker typecheck"; ( cd media-worker && { [ -d node_modules ] || npm ci --ignore-scripts; } && npm run typecheck --silent )
 fi
 
-audit_critical
+audit_critical app .
+audit_critical web web
 printf '\n✔ verify passed\n'

@@ -410,7 +410,7 @@ export function ShapeForm({
             onSelect={setSelected}
             spoken={key => {
               const { name: its, value } = inspected(own, key);
-              return `${its}, ${value}`;
+              return locale === 'zh' ? `${its}，${value}` : `${its}, ${value}`;
             }}
           />
           <div

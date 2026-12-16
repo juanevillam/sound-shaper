@@ -29,6 +29,8 @@ jobs:
       # imports the app's src/, so a change to either must still build it.
       - run: npm ci && npm run build
         working-directory: web
+      - run: npm audit --omit=dev --audit-level=critical
+        working-directory: web
       # The Worker is its own package with its own lockfile.
       - run: npm ci && npm run typecheck
         working-directory: media-worker

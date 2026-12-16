@@ -15,6 +15,15 @@ import { EMULATOR_PERSON, emulatorGoogleIdToken } from './emulator';
 
 const SIGNED_IN_HINT_KEY = 'soundshaper.signedIn';
 
+/** The answers of a screen DJ Juan no longer has, left by an older version. */
+try {
+  Object.keys(localStorage)
+    .filter(key => key.startsWith('soundshaper.autoDjProfile.'))
+    .forEach(key => localStorage.removeItem(key));
+} catch {
+  // Blocked storage: nothing was left in it.
+}
+
 const readSignedInHint = (): boolean => {
   try {
     return localStorage.getItem(SIGNED_IN_HINT_KEY) === '1';

@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'soundshaper-shell-v2';
+const SHELL_CACHE = 'soundshaper-shell-v3';
 const ARTWORK_CACHE = 'soundshaper-artwork-v1';
 const SHELL_URLS = [
   '/',
@@ -9,6 +9,32 @@ const SHELL_URLS = [
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
 ];
+
+/**
+ * A file that is gone is answered with the page itself, and a 200: kept as the
+ * script it was asked for, it broke the app until the cache was cleared.
+ */
+const isPage = response =>
+  (response.headers.get('content-type') || '').includes('text/html');
+
+/** Keep the newest page, and let go of the scripts of the build before it. */
+const keepPage = async response => {
+  const cache = await caches.open(SHELL_CACHE);
+  const page = await response.clone().text();
+  const before = await cache.match('/index.html');
+  if (before && (await before.text()) !== page) {
+    const kept = await cache.keys();
+    await Promise.all(
+      kept
+        .filter(({ url }) => {
+          const { pathname } = new URL(url);
+          return pathname.startsWith('/assets/') && !page.includes(pathname);
+        })
+        .map(old => cache.delete(old)),
+    );
+  }
+  await cache.put('/index.html', response);
+};
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -79,12 +105,7 @@ self.addEventListener('fetch', event => {
       event.respondWith(
         fetch(request, { cache: 'no-cache' })
           .then(response => {
-            if (response.ok) {
-              const copy = response.clone();
-              void caches
-                .open(SHELL_CACHE)
-                .then(cache => cache.put('/index.html', copy));
-            }
+            if (response.ok) event.waitUntil(keepPage(response.clone()));
             return response;
           })
           .catch(async () => {
@@ -111,7 +132,8 @@ self.addEventListener('fetch', event => {
 
           try {
             const response = await fetch(request);
-            if (response.ok) void cache.put(request, response.clone());
+            if (response.ok && !isPage(response))
+              void cache.put(request, response.clone());
             return response;
           } catch {
             return cached || Response.error();

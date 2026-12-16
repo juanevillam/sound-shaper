@@ -319,6 +319,14 @@ const load = (sound: Sound) => {
       void cueSound(sound, 0);
       return;
     }
+    // The last sound ends the library, as in the app: it parks at its start, and
+    // only a press of next goes round. DJ Juan never runs out.
+    const { queue } = state;
+    if (!on && queue[queue.length - 1]?.id === sound.id) {
+      set({ activeClip: null });
+      load(state.current?.id === sound.id ? state.current : sound);
+      return;
+    }
     step(1);
   });
 
@@ -563,6 +571,8 @@ export const setRepeat = (repeat: RepeatMode) => {
 export const resetPlayer = () => {
   release();
   clearEffects();
+  // DJ Juan plays a loud song down; the next person's library starts whole.
+  audioEngine.setLevelDb(0, 0);
   forgetClips();
   forgetWaveforms();
   forgetMemberSince();
