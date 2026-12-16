@@ -601,6 +601,11 @@ export function watchBeats(
       const { active: heard, rms } = sample(bands, BAND_HZ.low, BAND_HZ.high);
       peak = Math.max(0.02, rms, peak * 0.997);
       recent = Math.max(heard ? rms / peak : 0, recent * 0.89);
+      // A beat called from further on than anything is called from was called
+      // from a place the song has left: for a moment after a jump the engine
+      // still says the old one. Kept, the show stood dark until the song got
+      // back there, two minutes in where he had been started at two minutes.
+      if (due - heardS > 2 * LOOKAHEAD_S * rate) due = -1;
       const beatS = stage.beatS / rate;
       const every = beatS > 0 && beatS < FASTEST_S ? 2 : 1;
       const pulse = nextPulse(stage, Math.max(heardS, due + 0.05), every);

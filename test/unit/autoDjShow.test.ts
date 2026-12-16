@@ -199,6 +199,23 @@ describe('lightAt', () => {
   });
 });
 
+describe('watchBeats', () => {
+  it('goes on after a jump back, even told the old place once more', () => {
+    const beats = watchBeats({ ...stage, setId: 3 }, bands => {
+      bands.fill(0.6);
+      return { active: true, rms: 0.3 };
+    });
+    const look = restState();
+    let late = 0;
+    for (let s = 40; s < 42; s += 0.05) beats.next(s, 1, look);
+    beats.forget();
+    // A whole beat of it, so that one is called from there.
+    for (let s = 42; s < 43; s += 0.05) beats.next(s, 1, look);
+    for (let s = 16; s < 24; s += 0.05) if (beats.next(s, 1, look)) late += 1;
+    expect(late).toBeGreaterThan(8);
+  });
+});
+
 describe('the show, run', () => {
   /** A minute of it at 60 frames a second: how lit each frame's pads are. */
   const run = (setId: number, rate: number) => {
