@@ -15,7 +15,6 @@ import {
   type DjFamily,
   type DjSet,
   type Scene,
-  ownSet,
 } from '../../src/lib/autoDj/setLibrary';
 import { EQ_MAX_DB, EQ_MIN_DB } from '../../src/lib/shapeDsp';
 
@@ -123,14 +122,5 @@ describe('pickSet', () => {
     const random = rng(3);
     const cost = (s: DjSet) => (s.family === 'orbit' ? 0 : 10);
     expect(pickSet(random, [], cost).family).toBe('orbit');
-  });
-});
-
-describe('ownSet', () => {
-  it('knows the one song, however its name is written', () => {
-    expect(ownSet('DÁKITI')).toBe(33);
-    expect(ownSet('Dakiti (feat. Jhayco)')).toBe(33);
-    expect(ownSet('Closed')).toBeNull();
-    expect(ownSet(undefined)).toBeNull();
   });
 });

@@ -349,20 +349,6 @@ export const sceneRate = (
 const MEMORY = 21;
 
 /**
- * A SONG WITH A SET OF ITS OWN, for whoever finds it: DÁKITI is the song DJ Juan
- * is shown with, and a shuffle that starts him over it always lands on the same
- * one (Juan, 2026-12-16). Shuffle again and it is chance, as for any other.
- */
-export const ownSet = (title: string | undefined): number | null =>
-  (title ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .startsWith('dakiti')
-    ? 33
-    : null;
-
-/**
  * WHICH SET COMES NEXT. Never one of the last few, and never the column the
  * last one came from, so two picks in a row are two different ideas. `cost`
  * lets the caller prefer some — a set whose way in matches the tempo the last

@@ -11,7 +11,7 @@ import {
   type DjStage,
 } from '@app/lib/autoDj/director';
 import type { ActiveAutoDjMode, DjState } from '@app/lib/autoDj/plan';
-import { ownSet, pickSet } from '@app/lib/autoDj/setLibrary';
+import { pickSet } from '@app/lib/autoDj/setLibrary';
 
 import { decodeSound } from './decodeSound';
 import { djFx, preloadDjFx } from './djFx';
@@ -142,8 +142,7 @@ export const playDjSet = (id: number) => {
 
 /** Play one he has not played lately, and say which. */
 export const shuffleDjSet = (): number => {
-  const own = dj.on ? null : ownSet(playerState().current?.name);
-  const id = own ?? pickSet(Math.random, recent).id;
+  const { id } = pickSet(Math.random, recent);
   playDjSet(id);
   return id;
 };
