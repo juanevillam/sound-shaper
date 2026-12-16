@@ -118,6 +118,8 @@ type PlayerState = {
   toggle: () => void;
   /** Stop playback in place, idempotent — opening the clip editor uses it. */
   pause: () => void;
+  /** Load the current sound again, as it was: the last try failed. */
+  reload: () => void;
   next: () => void;
   previous: () => void;
   seek: (seconds: number) => void;
@@ -433,6 +435,8 @@ export const usePlayerStore = create<PlayerState>()((set, get) => ({
     audioEngine.softPause();
     set({ playing: false });
   },
+
+  reload: () => set(state => loadReset(state.loadNonce, state.current)),
 
   // Skipping WRAPS: past the last sound comes the first, and back from the
   // first comes the last. Reaching the end by playing through does not — see

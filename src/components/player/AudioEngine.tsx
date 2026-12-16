@@ -133,14 +133,21 @@ function useAudioSessionEvents() {
         if (resume && store.current && !store.playing) store.toggle();
       },
     );
+    // A play in the middle of it is the person's own answer.
+    const pressed = usePlayerStore.subscribe((now, before) => {
+      if (now.playing && !before.playing) resumeOnEnd = false;
+    });
     const route = AudioManager.addSystemEventListener('routeChange', event => {
       if (event.reason !== 'OldDeviceUnavailable') return;
       resumeOnEnd = false;
-      usePlayerStore.getState().pause();
+      // At once: a fade-out would be heard by the whole room.
+      audioEngine.pause();
+      usePlayerStore.getState().setPlaying(false);
     });
 
     return () => {
       interruption.remove();
+      pressed();
       route.remove();
       audioEngine.onWakeFailed(null);
       AudioManager.activelyReclaimSession(false);
@@ -168,9 +175,20 @@ export function AudioEngine() {
     }
   }, [current, sourceUri]);
 
+  const loadKey = current ? `${current.id}#${loadNonce}` : '';
+  /**
+   * THE ELEMENT THAT IS PLAYING, NOT ONE ON ITS WAY OUT. An element rebuilds
+   * its source the moment it ends, and says it has loaded before the next
+   * song's has replaced it: the song that was over started again under the new.
+   */
+  const isCurrent = useCallback(() => {
+    const now = usePlayerStore.getState();
+    return `${now.current?.id}#${now.loadNonce}` === loadKey;
+  }, [loadKey]);
+
   const onLoad = useCallback(() => {
     const tag = ref.current;
-    if (!tag) return;
+    if (!tag || !isCurrent()) return;
 
     // Wire the freshly-loaded stream through the EQ graph, then play only if
     // the store wants playback (a track reloaded at the end of the queue is
@@ -186,17 +204,39 @@ export function AudioEngine() {
     // A sound parked paused lets the context sleep, as any pause does.
     if (usePlayerStore.getState().playing) audioEngine.play();
     else audioEngine.pause();
-  }, []);
+  }, [isCurrent]);
 
   const onEnded = useCallback(() => {
     usePlayerStore.getState().onEnded();
   }, []);
 
+  /**
+   * IT WOULD NOT LOAD (no network, a file that is gone): stop saying it plays.
+   * The next press of play loads it again.
+   */
+  const failed = useRef('');
+  const onError = useCallback(() => {
+    if (!isCurrent()) return;
+    failed.current = loadKey;
+    audioEngine.pause();
+    usePlayerStore.getState().setPlaying(false);
+  }, [isCurrent, loadKey]);
+  useEffect(
+    () =>
+      usePlayerStore.subscribe((now, before) => {
+        if (!failed.current || !now.playing || before.playing) return;
+        const again = failed.current === `${now.current?.id}#${now.loadNonce}`;
+        failed.current = '';
+        if (again) now.reload();
+      }),
+    [],
+  );
+
   if (!current) return null;
 
   return (
     <Audio
-      key={`${current.id}#${loadNonce}`}
+      key={loadKey}
       ref={ref}
       source={{ uri: sourceUri }}
       context={audioEngine.getContext()}
@@ -210,6 +250,7 @@ export function AudioEngine() {
       preservesPitch={keepPitch}
       onLoad={onLoad}
       onEnded={onEnded}
+      onError={onError}
     >
       <AudioStateBridge />
     </Audio>

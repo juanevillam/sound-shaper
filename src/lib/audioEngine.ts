@@ -290,6 +290,8 @@ const rampGate = (target: number, seconds: number) => {
  */
 const SLEEP_AFTER_PAUSE_MS = 1000;
 let contextAsleep = false;
+/** A setting changed while it slept: see `pushSettings`. */
+let pushOnWake = false;
 let sleepTimer: ReturnType<typeof setTimeout> | null = null;
 let contextQueue: Promise<unknown> = Promise.resolve();
 /** Bumped by every transport call, so a late wake cannot replay a stale play. */
@@ -327,6 +329,10 @@ const wakeContext = (): Promise<boolean> => {
       ctx.resume().then(
         () => {
           contextAsleep = false;
+          if (pushOnWake) {
+            pushOnWake = false;
+            pushSettings(false);
+          }
           return true;
         },
         () => false,
@@ -381,6 +387,10 @@ const writeParam = (
   at: number,
   immediate: boolean,
 ): void => {
+  // A queue holds 64 moves, and a slider dragged while the context sleeps
+  // filled it: its clock stands still, so none of them was ever spent, and the
+  // next one was thrown away.
+  param.cancelScheduledValues(at);
   if (immediate) param.setValueAtTime(value, at);
   else param.setTargetAtTime(value, at, RAMP_SECONDS);
 };
@@ -388,6 +398,13 @@ const writeParam = (
 /** Push `settings` onto the live graph, recomputing the headroom trim. */
 const pushSettings = (immediate: boolean): void => {
   if (!graph || !context) return;
+  // ASLEEP, NOTHING IS HEARD AND NOTHING IS RELEASED: every rewire left its
+  // old nodes waiting on a clock that stands still. The settings are kept, and
+  // go on once, as it wakes.
+  if (contextAsleep && !immediate) {
+    pushOnWake = true;
+    return;
+  }
 
   const at = context.currentTime;
   settings.gains.forEach((db, index) => {
@@ -1359,6 +1376,18 @@ export const audioEngine = {
       graph.gate.gain.setValueAtTime(1, context.currentTime);
     }
     sleepContext();
+  },
+
+  /**
+   * For a sound that is not a song's (the trophy chime): awake while it plays,
+   * and asleep again after it unless a song is playing by then.
+   */
+  wake(): Promise<boolean> {
+    cancelSleep();
+    return wakeContext();
+  },
+  rest(): void {
+    scheduleSleep();
   },
 
   /** What to do when a play could not wake the engine (the store's reset). */

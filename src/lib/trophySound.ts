@@ -89,6 +89,10 @@ const chime = async (variant: Variant): Promise<void> => {
   const ctx = audioEngine.getContext();
 
   await audioEngine.activateSession();
+  // The engine's own wake: resumed behind its back, it went on believing the
+  // context slept, and every play after that waited for nothing.
+  if (!(await audioEngine.wake())) return;
+  // One nothing has played through yet starts out suspended.
   if (ctx.state === 'suspended') await ctx.resume();
 
   const source = ctx.createBufferSource();
@@ -120,6 +124,7 @@ const release = () => {
   heldId = null;
   const now = usePlayerStore.getState();
   if (id && now.current?.id === id && !now.playing) now.toggle();
+  else if (!now.playing) audioEngine.rest();
 };
 
 /**
@@ -156,7 +161,10 @@ export const playTrophySound = (variant: Variant): void => {
     .catch(() => {})
     .then(() => wait(TAIL_MS))
     .then(() => {
-      if (!heldId) return;
+      if (!heldId) {
+        if (!usePlayerStore.getState().playing) audioEngine.rest();
+        return;
+      }
       // The showing banner is still the queue's head; anything behind it is
       // another chime on its way, so the song stays held for it.
       if (useTrophyStore.getState().queue.length > 1) {
