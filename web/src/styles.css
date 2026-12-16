@@ -1491,12 +1491,18 @@ button {
      wash crosses cover to cover and never dips to bare ground between. An
      EVEN dissolve, the app's: the site's --ease spends itself in the first
      frames and reads as a cut. */
-  transition: opacity 280ms ease-in-out 280ms;
+  /* Out, it is not drawn at all: its blurred copies went on turning unseen, and
+     left Safari too few frames for anything over them to fade. */
+  visibility: hidden;
+  transition:
+    opacity 280ms ease-in-out 280ms,
+    visibility 0s 560ms;
 }
 
 .player-backdrop .wash.is-on {
   z-index: 1;
   opacity: 0.75;
+  visibility: visible;
   transition-delay: 0ms;
 }
 
@@ -1988,7 +1994,8 @@ button {
 
 /* A one-row card is shorter than twice its corner, and there iOS draws a
    capsule: the curve has no room to ease, so it goes back to the plain arc. */
-.card:has(> .cell:only-child:not(.banner, .textarea-cell)) {
+.card:has(> .cell:only-child:not(.banner, .textarea-cell)),
+.card:has(> .more[inert]) {
   border-radius: 1.625rem;
   corner-shape: round;
 }
