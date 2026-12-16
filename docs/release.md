@@ -49,6 +49,9 @@ review notes from [`store-listing.md`](store-listing.md), and the pictures in
 results, both languages). **App Privacy does not change**: no new data is
 collected.
 
+The build is **28**. Build 27 is not to be sent: in it, a Shuffle over DÁKITI
+always landed DJ Juan on set 033, which was only ever meant for a recording.
+
 Not tested anywhere but by ear on an iPhone, so listen there: a phone call or
 Siri interrupting a song, unplugging headphones, and the new effects stacked.
 
