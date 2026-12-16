@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BannerGlassIos } from '@/components/player/BannerGlassIos';
 import {
+  BAR_TEXT_MAX_SCALE,
   BANNER_SIDE_INSET,
   bannerBottomOffset,
   MINI_PLAYER_HEIGHT,
@@ -1443,6 +1444,7 @@ function BannerCopy({ title, subtitle }: { title: string; subtitle: string }) {
         text={title}
         variant="bodyLarge"
         numberOfLines={1}
+        maxFontSizeMultiplier={BAR_TEXT_MAX_SCALE}
         style={styles.miniTitle}
       />
       <AppText
@@ -1451,6 +1453,7 @@ function BannerCopy({ title, subtitle }: { title: string; subtitle: string }) {
         text={subtitle}
         variant="bodyMedium"
         numberOfLines={1}
+        maxFontSizeMultiplier={BAR_TEXT_MAX_SCALE}
       />
     </>
   );

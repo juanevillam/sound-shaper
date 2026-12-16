@@ -88,3 +88,11 @@ export const bannerBottomOffset = (bottomInset: number) =>
  * its own halo reaches the gutter, so a "page" sample beside it is already
  * darkened and flatters whatever is being tested.
  */
+
+/**
+ * As large as the words in a bar of a stated height grow with the person's text
+ * size: past it they ran out over its edge, and a name became two letters.
+ */
+export const BAR_TEXT_MAX_SCALE = 1.2;
+/** The same in the player's footer, whose three items share one width. */
+export const FOOTER_TEXT_MAX_SCALE = 1.05;

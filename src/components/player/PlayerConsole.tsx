@@ -27,7 +27,11 @@ import {
   HAIRLINE,
 } from '@/ui';
 
-import { bannerBottomOffset, MINI_PLAYER_HEIGHT } from './bannerMetrics';
+import {
+  bannerBottomOffset,
+  FOOTER_TEXT_MAX_SCALE,
+  MINI_PLAYER_HEIGHT,
+} from './bannerMetrics';
 import {
   CONSOLE_ROW_PADDING,
   TRANSPORT_GAP,
@@ -429,7 +433,12 @@ function GlassEdit({
         >
           <AppIcon name="edit" size={GLASS_EDIT_ICON} tint={colors.onSurface} />
         </SwiftUIHost>
-        <AppText doNotTranslate text={label} variant="bodyLarge" />
+        <AppText
+          doNotTranslate
+          text={label}
+          variant="bodyLarge"
+          maxFontSizeMultiplier={FOOTER_TEXT_MAX_SCALE}
+        />
       </Pressable>
     </Animated.View>
   );
@@ -499,6 +508,7 @@ function GlassHalf({ card }: { card: PlayerCard }) {
             text={card.label}
             variant="bodyLarge"
             numberOfLines={1}
+            maxFontSizeMultiplier={FOOTER_TEXT_MAX_SCALE}
           />
           <AppText
             doNotTranslate
@@ -506,6 +516,7 @@ function GlassHalf({ card }: { card: PlayerCard }) {
             text={card.summary}
             variant="bodySmall"
             numberOfLines={1}
+            maxFontSizeMultiplier={FOOTER_TEXT_MAX_SCALE}
           />
         </View>
       </Pressable>
