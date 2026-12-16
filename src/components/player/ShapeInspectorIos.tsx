@@ -123,6 +123,8 @@ export const TILE_STRIP_HEIGHT = 44;
 /** A tab's label inset, each side, and the gap the thumb leaves the track. */
 const TAB_PADDING_X = 18;
 const TRACK_INSET = 3;
+/** As large as a label grows in a bar of this height. */
+const TAB_MAX_SCALE = 1.5;
 /** What a tab's fill leaves of the thumb round it. */
 const FILL_INSET = 3;
 /** How far in from an edge the bar fades while there is more past it. */
@@ -255,7 +257,7 @@ export function ShapeTilesIos({
         style={{ width, height: TILE_STRIP_HEIGHT }}
         contentContainerStyle={{ minWidth: width }}
       >
-        <View accessibilityRole="tablist" style={styles.tabs}>
+        <View style={styles.tabs}>
           <Animated.View
             pointerEvents="none"
             style={[
@@ -271,7 +273,9 @@ export function ShapeTilesIos({
               <Pressable
                 key={tile.key}
                 onPress={() => onSelect(tile.key)}
-                accessibilityRole="tab"
+                // iOS has no "tab" to say, and said nothing: "selected" is the
+                // rest of it, as a segmented control says.
+                accessibilityRole="button"
                 accessibilityLabel={tile.a11yLabel}
                 accessibilityState={{ selected: on }}
                 onLayout={event => {
@@ -298,6 +302,7 @@ export function ShapeTilesIos({
                 />
                 <View>
                   <Text
+                    maxFontSizeMultiplier={TAB_MAX_SCALE}
                     numberOfLines={1}
                     style={[
                       styles.tabLabel,

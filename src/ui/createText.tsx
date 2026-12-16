@@ -58,6 +58,8 @@ export const TEXT_VARIANTS: Record<TextVariant, TextStyle> = IOS_VARIANTS;
 
 type BaseTextProps = {
   ellipsizeMode?: 'head' | 'middle' | 'tail' | 'clip';
+  /** As large as it grows, where the room for it does not. */
+  maxFontSizeMultiplier?: number;
   muted?: boolean;
   numberOfLines?: number;
   style?: StyleProp<TextStyle>;
@@ -87,6 +89,7 @@ export function createText<K extends string>(
   return function Text({
     doNotTranslate = false,
     ellipsizeMode,
+    maxFontSizeMultiplier,
     muted = false,
     numberOfLines,
     style,
@@ -99,6 +102,7 @@ export function createText<K extends string>(
     return (
       <RNText
         ellipsizeMode={ellipsizeMode}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
         numberOfLines={numberOfLines}
         style={StyleSheet.flatten([
           TEXT_VARIANTS[variant],

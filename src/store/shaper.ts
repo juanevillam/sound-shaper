@@ -100,9 +100,6 @@ export const styleLabel = (
   }
 };
 
-/** A band's gain as the Shape sheet prints it — signed, whole dB. */
-export const dbLabel = (db: number): string => (db > 0 ? `+${db}` : `${db}`);
-
 type ShaperState = {
   gains: number[]; // per-band, dB
   activePreset: string | null; // i18nKey while gains match a preset, else null

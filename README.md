@@ -1,7 +1,7 @@
 # Sound Shaper
 
 A personal music player with a sound you can shape. Add your own `.mp3`s,
-play them, shape them with a five-band EQ, playback speed from 0.75× to 1.25×
+play them, shape them with a five-band EQ, playback speed from 0.5× to 1.5×
 with the pitch kept or set free, the Next Room and Echo effects, and DJ Juan
 (automatic transitions and live FX across a sound or your whole library), and
 clip the parts worth replaying. Your library is yours alone: there is no social

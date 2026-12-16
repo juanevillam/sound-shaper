@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 
+import { useWindowDimensions } from 'react-native';
+
 import {
   Button,
   HStack,
@@ -13,10 +15,12 @@ import {
   VStack,
 } from '@expo/ui/swift-ui';
 import {
+  accessibilityHidden,
   accessibilityLabel,
   accessibilityValue,
   animation,
   Animation,
+  dynamicTypeSize,
   font,
   foregroundStyle,
   frame,
@@ -26,7 +30,8 @@ import {
   tag,
   tint,
 } from '@expo/ui/swift-ui/modifiers';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
+import { useReducedMotion } from 'react-native-reanimated';
 
 import {
   cellWidthOf,
@@ -141,6 +146,12 @@ const SHEET_MOTION = Animation.smooth({ duration: 0.3 });
 /** The band's label column and its value column, so all five sliders align. */
 const EQ_BAND_LABEL_WIDTH = 56;
 const EQ_BAND_VALUE_WIDTH = 48;
+/**
+ * The columns grow with the person's text size, up to where the text stops: at
+ * Apple's largest the two would leave a slider no room to slide.
+ */
+const EQ_BAND_MAX_SCALE = 1.5;
+const EQ_BAND_TEXT = dynamicTypeSize({ max: 'xxxLarge' });
 
 function ShaperSheetScreen() {
   const { t, locale } = useI18n();
@@ -157,7 +168,12 @@ function ShaperSheetScreen() {
   const landed = useSheetLanded();
   useEffect(() => (landed ? audioEngine.warmReverb() : undefined), [landed]);
 
-  const playing = usePlayerStore(s => s.playing);
+  // Not while DJ Juan's sheet stands over this one: nobody sees the scopes.
+  const isFocused = useIsFocused();
+  const playing = usePlayerStore(s => s.playing) && isFocused;
+  const reduceMotion = useReducedMotion();
+  const { fontScale } = useWindowDimensions();
+  const bandScale = Math.min(Math.max(fontScale, 1), EQ_BAND_MAX_SCALE);
   /**
    * THE PERSON'S OWN SHAPE, EVEN WHILE DJ JUAN HOLDS THE CONTROLS. This sheet
    * stays under his, so closing him lands back here mid-mix, and a page of
@@ -387,8 +403,14 @@ function ShaperSheetScreen() {
           modifiers={[
             font({ textStyle: 'footnote' }),
             monospacedDigit(),
+            EQ_BAND_TEXT,
             foregroundStyle(colors.onSurfaceMuted),
-            frame({ width: EQ_BAND_LABEL_WIDTH, alignment: 'leading' }),
+            frame({
+              width: EQ_BAND_LABEL_WIDTH * bandScale,
+              alignment: 'leading',
+            }),
+            // The slider says its name and its value: one stop, not three.
+            accessibilityHidden(true),
           ]}
         >
           {bandHz(band.hz)}
@@ -412,10 +434,15 @@ function ShaperSheetScreen() {
           modifiers={[
             font({ textStyle: 'footnote' }),
             monospacedDigit(),
+            EQ_BAND_TEXT,
             foregroundStyle(
               gains[i] ? colors.onSurface : colors.onSurfaceMuted,
             ),
-            frame({ width: EQ_BAND_VALUE_WIDTH, alignment: 'trailing' }),
+            frame({
+              width: EQ_BAND_VALUE_WIDTH * bandScale,
+              alignment: 'trailing',
+            }),
+            accessibilityHidden(true),
           ]}
         >
           {signedDb(gains[i] ?? 0)}
@@ -456,7 +483,10 @@ function ShaperSheetScreen() {
         label={effects[selected].label}
         selection={levels[selected]}
         onSelectionChange={key => effects[selected].set(asLevel(key))}
-        modifiers={[pickerStyle('segmented')]}
+        modifiers={[
+          pickerStyle('segmented'),
+          accessibilityLabel(effects[selected].label),
+        ]}
       >
         {EFFECT_LEVELS.map(option => (
           <SwiftUIText key={option} modifiers={[tag(option)]}>
@@ -476,7 +506,11 @@ function ShaperSheetScreen() {
           a Style is on — Original and Custom have no intensity to set, and a
           greyed-out row of levels read as clutter (Juan, 2026-12-14). Custom
           is listed only while it is true, as the Presets row does. */}
-        <Section modifiers={[animation(SHEET_MOTION, isStyleId(style))]}>
+        <Section
+          modifiers={
+            reduceMotion ? [] : [animation(SHEET_MOTION, isStyleId(style))]
+          }
+        >
           <Picker
             label={t('player.style.title')}
             selection={style ?? ORIGINAL_TAG}

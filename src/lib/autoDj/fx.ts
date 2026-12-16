@@ -34,10 +34,6 @@ export const FX_PEAK: Record<FxName, number> = {
   zap: 0.22,
 };
 
-/** Sounds that build INTO the cut, and sounds that land ON it. */
-export const BEFORE_CUT: FxName[] = ['riser', 'reverseCymbal'];
-export const ON_CUT: FxName[] = ['downlifter', 'zap'];
-
 const lpAlpha = (hz: number, rate: number) =>
   1 - Math.exp((-2 * Math.PI * hz) / rate);
 

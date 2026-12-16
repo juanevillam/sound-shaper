@@ -358,7 +358,7 @@ export const ECHO_REWIRE_GAP_MS = 120;
 // Both are a sound arriving again later, and both have to be a CONVOLVER
 // whose impulse carries the dry path, because this library cannot fan a node
 // out (see `buildGraph`). Two convolvers in series would block the render
-// thread twice per quantum (`threadPool_->wait()` — see `applyEcho`), so the
+// thread twice per quantum (`threadPool_->wait()` — see `applySpace`), so the
 // two are folded into ONE response instead: the echo's taps, each one a copy
 // of the reverb's response. Convolving with that is exactly echo-then-reverb
 // in series, at the cost of one node. With reverb off it is bit-for-bit the
