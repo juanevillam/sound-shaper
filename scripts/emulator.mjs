@@ -32,6 +32,7 @@
  * Ctrl-C stops everything.
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   createReadStream,
   existsSync,
@@ -93,15 +94,26 @@ const run = (command, args) => {
 /**
  * One entry per sound: `files` maps the served name (a plain id, so the URL
  * never carries a title's spaces or accents) to the file on disk.
+ *
+ * THE ID IS THE FILE'S OWN, NOT ITS PLACE IN THE FOLDER. It was `sound-05`, and
+ * a song added in the middle gave every one after it the next one's number:
+ * the covers kept here, and whatever a browser or a phone had kept by id, then
+ * belonged to another song.
  */
+const idOf = (folder, fileName) => {
+  const { size } = statSync(join(folder, fileName));
+  const hash = createHash('sha1').update(`${fileName}:${size}`).digest('hex');
+  return `sound-${hash.slice(0, 12)}`;
+};
+
 const files = new Map();
 
 const fromFolder = folder =>
   readdirSync(folder)
     .filter(name => name.toLowerCase().endsWith('.mp3'))
     .sort((a, b) => a.localeCompare(b))
-    .map((fileName, index) => {
-      const id = `sound-${String(index + 1).padStart(2, '0')}`;
+    .map(fileName => {
+      const id = idOf(folder, fileName);
       const path = join(folder, fileName);
       const probe = JSON.parse(
         run('ffprobe', [
