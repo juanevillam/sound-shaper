@@ -16,11 +16,22 @@
       "source": "shape.png",
       "en-US": {
         "title": "Shape\nEvery Sound",
-        "subtitle": "Equalizer, speed and natural pitch."
+        "subtitle": "Styles, effects and a live equalizer."
       },
       "es-MX": {
         "title": "Dale forma\nal sonido",
-        "subtitle": "Ecualizador, velocidad y tono natural."
+        "subtitle": "Estilos, efectos y ecualizador en vivo."
+      }
+    },
+    {
+      "source": "dj.png",
+      "en-US": {
+        "title": "Meet\nDJ Juan",
+        "subtitle": "70 sets, mixed on the beat."
+      },
+      "es-MX": {
+        "title": "Conoce a\nDJ Juan",
+        "subtitle": "70 sets, mezclados al ritmo."
       }
     },
     {

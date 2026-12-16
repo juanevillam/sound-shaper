@@ -32,7 +32,7 @@ EQ, speed and clips for MP3s
 **Promotional text** (can change any time without a review; ≤ 170)
 
 ```
-Your own music, shaped your way. Add your MP3s, tune them with a five-band equalizer, change the speed while keeping the pitch, and save the parts you love as clips.
+Your own music, shaped your way. Slow it, speed it up, add reverb, bass or 8D, and let DJ Juan mix it on the beat. Keep the parts you love as clips.
 ```
 
 **Description** (≤ 4000)
@@ -40,11 +40,17 @@ Your own music, shaped your way. Add your MP3s, tune them with a five-band equal
 ```
 Sound Shaper is a music player for the songs you already have. Add your own MP3s and make every one of them sound the way you want.
 
+ONE TAP, A NEW SOUND
+• Styles: hear any song Slowed, Ultra Slowed or Sped Up, in three intensities, fitted to its own tempo.
+
+DJ JUAN
+• 70 sets on a grid of pads that light up on the beat. Pick one, or shuffle, and he mixes the song that is playing, or your whole library, on the beat.
+
 SHAPE THE SOUND
 • A five-band equalizer with presets that each sound like their name — and a headroom guard that keeps a boosted song from distorting.
-• Playback speed from 0.75× to 1.25×, with the pitch kept natural or set free.
+• Playback speed from 0.5× to 1.5×, with the pitch kept natural or set free.
 • Next Room: hear a song as if it were playing behind a wall, from a light touch to the party down the hall.
-• Echo, in three strengths.
+• Reverb, Echo, Bass Boost and 8D Audio, each in three strengths. Stack as many as you like, and watch each one drawn live.
 
 SAVE THE BEST PARTS
 • Clips are bookmarks inside a song. Frame a passage on its waveform and jump straight back to it whenever you want.
@@ -67,13 +73,22 @@ Available in English, Spanish and Chinese.
 **Keywords** (≤ 100, commas, no spaces after them)
 
 ```
-equalizer,eq,mp3,music player,playback speed,pitch,clips,bass,treble,offline,audio,songs,library
+equalizer,eq,mp3,music player,slowed,reverb,sped up,8d audio,bass boost,speed,pitch,clips,offline,dj
 ```
 
-**What's New** (first version)
+**What's New** (1.2.0)
 
 ```
-The first release of Sound Shaper.
+In one tap, hear any song Slowed, Ultra Slowed or Sped Up. Add Reverb, Bass Boost or 8D Audio on top. And meet the new DJ Juan: 70 sets on a grid of pads that light up with the music.
+
+• Styles: Slowed, Ultra Slowed and Sped Up, each in three intensities and fitted to the song's own tempo.
+• New effects: Reverb, Bass Boost and 8D Audio, which stack on any Style.
+• DJ Juan, remade: 70 sets on a grid of pads that light up on the beat. Pick one, or shuffle.
+• Playback Speed now goes from 0.5× to 1.5× for everyone.
+• The Equalizer and every effect share one Shape screen, each drawn live as you listen.
+• Play and pause fade instead of cutting, and unplugging headphones pauses at once.
+• Better with VoiceOver, Reduce Motion and large text.
+• Fixes: effects no longer freeze or crackle when you stack them, and other apps now know when Sound Shaper is paused.
 ```
 
 ## Spanish (Mexico) — add the localization as "Spanish (Mexico)"
@@ -90,7 +105,7 @@ EQ, velocidad y clips para MP3
 **Texto promocional**
 
 ```
-Tu propia música, a tu manera. Añade tus MP3, ajústalos con un ecualizador de cinco bandas, cambia la velocidad sin alterar el tono y guarda lo mejor como clips.
+Tu propia música, a tu manera. Ralentízala, acelérala, súmale reverberación, graves u 8D y deja que DJ Juan la mezcle al ritmo. Guarda lo mejor como clips.
 ```
 
 **Descripción**
@@ -98,11 +113,17 @@ Tu propia música, a tu manera. Añade tus MP3, ajústalos con un ecualizador de
 ```
 Sound Shaper es un reproductor para la música que ya tienes. Añade tus propios MP3 y haz que cada uno suene como tú quieras.
 
+UN TOQUE, OTRO SONIDO
+• Estilos: escucha cualquier canción ralentizada, ultra ralentizada o acelerada, en tres intensidades y ajustada a su propio tempo.
+
+DJ JUAN
+• 70 sets en una cuadrícula de pads que se iluminan al ritmo. Elige uno o déjalo al azar, y mezcla la canción que suena, o toda tu biblioteca, al ritmo.
+
 DALE FORMA AL SONIDO
 • Un ecualizador de cinco bandas con preajustes que suenan a lo que dicen su nombre, y una protección que evita que una canción realzada se distorsione.
-• Velocidad de reproducción de 0,75× a 1,25×, con el tono natural o libre.
-• Otra habitación: escucha una canción como si sonara detrás de una pared, desde un toque suave hasta la fiesta del fondo del pasillo.
-• Eco, en tres intensidades.
+• Velocidad de reproducción de 0,5× a 1,5×, con el tono natural o libre.
+• Habitación contigua: escucha una canción como si sonara detrás de una pared, desde un toque suave hasta la fiesta del fondo del pasillo.
+• Reverberación, Eco, Refuerzo de graves y Audio 8D, cada uno en tres intensidades. Combina los que quieras y mira cada uno dibujado en vivo.
 
 GUARDA LAS MEJORES PARTES
 • Los clips son marcadores dentro de una canción. Enmarca un pasaje sobre su forma de onda y vuelve a él cuando quieras.
@@ -125,13 +146,22 @@ Disponible en inglés, español y chino.
 **Palabras clave**
 
 ```
-ecualizador,eq,mp3,reproductor,música,velocidad,tono,clips,graves,agudos,sin conexión,audio
+ecualizador,eq,mp3,reproductor,música,velocidad,reverb,8d,bajos,dj,clips,slowed,sin conexión,audio
 ```
 
-**Novedades**
+**Novedades** (1.2.0)
 
 ```
-La primera versión de Sound Shaper.
+Con un toque, escucha cualquier canción ralentizada, ultra ralentizada o acelerada. Súmale reverberación, refuerzo de graves o audio 8D. Y conoce al nuevo DJ Juan: 70 sets en una cuadrícula de pads que se iluminan con la música.
+
+• Estilos: Ralentizado, Ultra ralentizado y Acelerado, cada uno en tres intensidades y ajustado al tempo de la canción.
+• Efectos nuevos: Reverberación, Refuerzo de graves y Audio 8D, que se suman a cualquier estilo.
+• DJ Juan, renovado: 70 sets en una cuadrícula de pads que se iluminan al ritmo. Elige uno o déjalo al azar.
+• La velocidad de reproducción ahora va de 0,5× a 1,5× para todos.
+• El ecualizador y todos los efectos comparten una sola pantalla, Moldear, y cada uno se dibuja en vivo mientras escuchas.
+• Reproducir y pausar se funden en vez de cortar, y al desconectar los audífonos la música se pausa al instante.
+• Mejor con VoiceOver, Reducir movimiento y texto grande.
+• Correcciones: los efectos ya no se congelan ni crepitan al combinarlos, y otras apps saben cuándo Sound Shaper está en pausa.
 ```
 
 ## Age rating — every answer
@@ -209,10 +239,10 @@ to one is a change to the other.
 
 - **The legal pages are LIVE** (2026-10-17, juanevillam.com, site `v1.0.0`):
   both URLs above answer 200.
-- Screenshots: ✅ retaken 2026-10-17 with original music and covers (see
-  [`store/demo-audio/`](../store/demo-audio/README.md)), 1206 × 2622 (App Store Connect's medium-display slot), English
-  UI in both sets — the Spanish set shows English screens under Spanish
-  headlines.
+- Screenshots: ✅ retaken 2026-12-16 for 1.2.0, five a language with DJ Juan's
+  new one, the header and search assets too, with original music and covers (see
+  [`store/demo-audio/`](../store/demo-audio/README.md)), 1206 × 2622 (App Store
+  Connect's medium-display slot). Each set shows the app in its own language.
 - The reviewer attachment is `Midnight Drive.mp3` sent as `Midnight Drive.zip`
   (App Store Connect rejects an .mp3 attachment), generated in
   `store/demo-audio/` (made for the app from code, no samples).

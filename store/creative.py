@@ -35,12 +35,12 @@ COPY = {
     "en-US": {
         "header": "Your Music, Shaped Your Way",
         "search_title": "Your Music, Shaped Your Way",
-        "search_sub": "Equalizer, speed and clips for your own MP3s.",
+        "search_sub": "Styles, effects and DJ Juan, for your own MP3s.",
     },
     "es-MX": {
         "header": "Tu música, a tu manera",
         "search_title": "Tu música, a tu manera",
-        "search_sub": "Ecualizador, velocidad y clips para tus propios MP3.",
+        "search_sub": "Estilos, efectos y DJ Juan, para tus propios MP3.",
     },
 }
 
@@ -124,7 +124,7 @@ def search(locale: str) -> Image.Image:
 
     # Three real screens; the player is the centre and stands a step taller.
     # They run off the bottom edge, the way a phone held up to the camera does.
-    shots = [("home.png", 0), ("player.png", -110), ("shape.png", 0)]
+    shots = [("shape.png", 0), ("player.png", -110), ("dj.png", 0)]
     screen_h = 2300
     gap = 120
     imgs = []

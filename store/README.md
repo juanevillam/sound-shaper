@@ -44,7 +44,7 @@ When they are:
    generated there. That set was captured on an iPhone 17 Pro Max simulator
    against a temporary, uncommitted stand-in for the signed-in session and the
    library — no real account was signed in to the simulator.
-3. Save them over `source/home.png`, `player.png`, `shape.png` and `clip.png`
+3. Save them over `source/home.png`, `player.png`, `shape.png`, `dj.png` and `clip.png`
    (or add a new entry to `copy.json` for a new screen), run the command, and
    look at every PNG before uploading.
 4. For Spanish UI, switch the app to Español (Settings → Language; the
