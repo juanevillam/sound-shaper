@@ -80,6 +80,10 @@ export type Cue = {
   lifts: boolean;
   /** Seconds until its beat is heard. */
   wait: number;
+  /** Seconds since. */
+  age: number;
+  /** An echo's copy of another, which is no beat of its own: see `calm.ts`. */
+  again: boolean;
   /** `bars` only: how loud each band was, 0 to 1, bass first. */
   levels: number[];
   /** `picture` only: which of `PICTURES`. */
@@ -415,8 +419,11 @@ const QUIET = 0.12;
 const LOOKAHEAD_S = 0.3;
 /** How often the next beat is looked for. */
 export const LOOK_MS = 60;
-/** Beats closer than this, in real seconds, are lit one in two. */
-const FASTEST_S = 0.34;
+/**
+ * Beats closer than this, in real seconds, are lit one in two: three of them
+ * have to take more than a second (`calm.ts`).
+ */
+const FASTEST_S = 0.375;
 /** Where a ring starts, in pads, so it is ON the next pad on the beat. */
 const RING_START = 0.9;
 /** The part of the spectrum the bars are drawn from. */
@@ -479,6 +486,8 @@ export function cuesOf(
       gait,
       levels,
       wait,
+      age: 0,
+      again: false,
       strength: Math.min(1, step.strength * gait.weight * loud),
       front: step.figure === 'ring' || step.figure === 'cross' ? RING_START : 0,
     };
@@ -490,6 +499,7 @@ export function cuesOf(
             front: cue.front - gait.echoes,
             strength: cue.strength * 0.55,
             lifts: false,
+            again: true,
           },
           cue,
         ]
@@ -520,7 +530,8 @@ export function moveCues(cues: readonly Cue[], passed: number): Cue[] {
     const wait = cue.wait - passed;
     const moved = wait > 0 ? 0 : Math.min(0.05, Math.min(passed, -wait));
     const front = cue.front + moved * cue.gait.speed;
-    if (front < reachOf(cue.figure)) next.push({ ...cue, front, wait });
+    if (front < reachOf(cue.figure))
+      next.push({ ...cue, front, wait, age: cue.age + moved });
   }
   return next;
 }

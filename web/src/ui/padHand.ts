@@ -51,7 +51,7 @@ export const handPads = (
     /** What a pull straight down takes with it. */
     sheet: HTMLElement | null;
     stage: PadStage;
-    /** Reduced motion: no lens. */
+    /** Reduced motion: the pad is marked, and nothing swells. */
     still: boolean;
   },
 ) => {
@@ -76,7 +76,7 @@ export const handPads = (
   };
   const point = (x: number, y: number) => {
     name(idAt(x, y));
-    if (!still) stage.point(x, y);
+    stage.point(x, y, still);
   };
   const leave = () => {
     name(0);
@@ -97,11 +97,14 @@ export const handPads = (
     sheet?: ReturnType<typeof pullSheet>;
   };
   let held: Held | null = null;
+  /** Where on the screen a pull of the sheet began. */
+  let pullFrom = 0;
   const letGo = () => {
     clearTimeout(held?.rest);
     held?.sheet?.cancel();
     if (held?.kind === 'lens') leave();
     held = null;
+    pullFrom = 0;
   };
   const openLens = (x: number, y: number) => {
     if (!held) return;
@@ -156,7 +159,6 @@ export const handPads = (
     // Against the screen: the grid is going down with the finger.
     if (held.kind === 'sheet') pulled(e.touches[0].clientY);
   };
-  let pullFrom = 0;
   const pulled = (clientY: number) => {
     if (!pullFrom) pullFrom = clientY;
     held?.sheet?.move(clientY - pullFrom);
@@ -168,17 +170,11 @@ export const handPads = (
     clearTimeout(held.rest);
     held.sheet = undefined;
     letGo();
-    pullFrom = 0;
     sheet?.end();
     if (kind !== 'theirs') e.preventDefault(); // no click of its own after it
     if (id) haptics.pick();
     pick(id);
   };
-  const onCancel = () => {
-    letGo();
-    pullFrom = 0;
-  };
-
   // A mouse, and whatever else hovers.
   let idle: ReturnType<typeof setTimeout> | undefined;
   let rested: { x: number; y: number } | null = null;
@@ -250,7 +246,7 @@ export const handPads = (
   el.addEventListener('touchstart', onStart, { passive: true });
   el.addEventListener('touchmove', onMove, options);
   el.addEventListener('touchend', onEnd, options);
-  el.addEventListener('touchcancel', onCancel);
+  el.addEventListener('touchcancel', letGo);
   el.addEventListener('pointermove', onMouse);
   el.addEventListener('pointerleave', onLeave);
   el.addEventListener('click', onClick);
@@ -265,7 +261,7 @@ export const handPads = (
     el.removeEventListener('touchstart', onStart);
     el.removeEventListener('touchmove', onMove);
     el.removeEventListener('touchend', onEnd);
-    el.removeEventListener('touchcancel', onCancel);
+    el.removeEventListener('touchcancel', letGo);
     el.removeEventListener('pointermove', onMouse);
     el.removeEventListener('pointerleave', onLeave);
     el.removeEventListener('click', onClick);

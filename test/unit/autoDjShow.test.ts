@@ -159,6 +159,8 @@ describe('lightAt', () => {
     seed: 4,
     step: 2,
     lifts: true,
+    age: 0,
+    again: false,
     wait: 0,
     levels: [1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2],
     picture: 1,

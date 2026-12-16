@@ -1,9 +1,11 @@
+import { GLOW, keepCalm, newCalm } from '@app/lib/autoDj/calm';
 import {
   AWAY,
   BRIGHTEST,
   LENS,
   LENS_CLOSE_MS,
   LENS_SPRING,
+  markOn,
   touchOn,
   UNDER,
   type Touch,
@@ -90,10 +92,15 @@ export const padStage = (grid: HTMLElement) => {
   let speed = 0;
   let closing: { from: number; ms: number } | null = null;
   let wanted = false;
+  /** Reduce Motion: the pad under the pointer is marked, and nothing moves. */
+  let flat = false;
 
   // The show.
   let cues: Cue[] = [];
   let spin = 0;
+  /** What of it is safe to show: see `calm.ts`. */
+  let calm = newCalm();
+  let calmAt = 0;
   let kicks: Kick[] = [];
   /** How far each pad is lifted: see `liftAt` in `show.ts`, and `relief.ts`. */
   let heights: number[] = pads.map(() => 0);
@@ -166,11 +173,27 @@ export const padStage = (grid: HTMLElement) => {
 
   /** Draw a frame, `dt` on from the last. True while the pads still move. */
   const draw = (dt: number): boolean => {
-    const lit = pads.map((_, i) => (cues.length ? litBy(cues, i, spin) : 0));
+    // Timed by the clock: the loop stops while the grid rests.
+    const now = performance.now();
+    calm = keepCalm(
+      calm,
+      pads.map((_, i) => (cues.length ? Math.min(1, litBy(cues, i, spin)) : 0)),
+      cues,
+      (now - calmAt) / 1000,
+      GLOW[scheme],
+    );
+    calmAt = now;
+    const { lit } = calm;
     heights = heights.map((was, i) => moveHeight(was, liftBy(cues, i), dt));
     reliefs = reliefsOf(heights, active);
     for (let i = 0; i < pads.length; i += 1)
-      write(i, touchOn(i, x, y, open, width, height) ?? AWAY, lit[i]);
+      write(
+        i,
+        (flat
+          ? open && markOn(i, x, y, width, height)
+          : touchOn(i, x, y, open, width, height)) || AWAY,
+        lit[i],
+      );
     return reliefs !== null;
   };
 
@@ -234,9 +257,11 @@ export const padStage = (grid: HTMLElement) => {
      */
     leadS: () => frameS * 1.5,
     /** Open over this place, or follow it there. */
-    point: (px: number, py: number) => {
+    point: (px: number, py: number, still = false) => {
       x = px;
       y = py;
+      flat = still;
+      if (still) open = 1;
       if (!wanted) {
         wanted = true;
         closing = null;
@@ -248,7 +273,8 @@ export const padStage = (grid: HTMLElement) => {
       if (!wanted) return;
       wanted = false;
       speed = 0;
-      closing = { from: open, ms: 0 };
+      if (flat) open = 0;
+      else closing = { from: open, ms: 0 };
       wake();
     },
     /** The playing pad, the one that jumps. */

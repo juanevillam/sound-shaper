@@ -28,6 +28,7 @@ import {
   LENS_SPRING,
   NUMBER_ALPHA,
   PAD_GAP,
+  markOn,
   padAt,
   padFill,
   REST_MS,
@@ -252,7 +253,8 @@ export function DjFamilyHeads({ shown }: { shown: number | null }) {
   const { t } = useI18n();
   const { colors } = useAppTheme();
   return (
-    <View style={styles.families}>
+    // Each pad says its own family.
+    <View accessibilityElementsHidden style={styles.families}>
       {DJ_FAMILIES.map((family, column) => (
         <Text
           key={family}
@@ -307,6 +309,7 @@ export function DjPadGrid({
   /** The part of the song he is on. */
   stage: DjStage | null;
 }) {
+  const { scheme } = useAppTheme();
   const reduceMotion = useReducedMotion();
   /** The show waits while a finger chooses: one thing moves at a time. */
   const choosing = useDjHoverStore(s => s.id !== null);
@@ -325,6 +328,7 @@ export function DjPadGrid({
     picks,
     playing: playing && !choosing,
     reliefs,
+    scheme,
     stage,
   });
   const still = useSharedValue(0);
@@ -340,9 +344,11 @@ export function DjPadGrid({
     ({ at, px, py }) => {
       for (let i = 0; i < touches.length; i += 1) {
         const touch = touches[i];
-        const now = touchOn(i, px, py, at, width.value, height.value);
+        const now = reduceMotion
+          ? at && markOn(i, px, py, width.value, height.value)
+          : touchOn(i, px, py, at, width.value, height.value);
         if (now) touch.value = now;
-        else if (touch.value.near) touch.value = AWAY;
+        else if (touch.value.near || touch.value.lit) touch.value = AWAY;
       }
     },
   );
@@ -390,15 +396,15 @@ export function DjPadGrid({
       'worklet';
       under.value = 0;
       move(px, py);
-      if (!reduceMotion) {
-        open.value = withSpring(1, LENS_SPRING);
-      }
+      open.value = reduceMotion ? 1 : withSpring(1, LENS_SPRING);
     };
     const end = (picked: boolean) => {
       'worklet';
       const id = under.value;
       under.value = 0;
-      open.value = withTiming(0, { duration: LENS_CLOSE_MS });
+      open.value = reduceMotion
+        ? 0
+        : withTiming(0, { duration: LENS_CLOSE_MS });
       runOnJS(hover)(null);
       if (picked && id) runOnJS(onPick)(id);
     };

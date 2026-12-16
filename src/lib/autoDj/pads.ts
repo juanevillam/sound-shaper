@@ -79,6 +79,21 @@ export function padAt(
  * `open` so far, or null when it is out of reach. The reach ENDS, smoothly: a
  * curve that never quite gets to zero concerns all 70 pads on every frame.
  */
+/**
+ * The same with Reduce Motion on: nothing swells or moves, but the pad that
+ * letting go would pick is still marked.
+ */
+export function markOn(
+  i: number,
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+): Touch | null {
+  'worklet';
+  return padAt(px, py, width, height) === i + 1 ? { ...AWAY, lit: 1 } : null;
+}
+
 export function touchOn(
   i: number,
   px: number,

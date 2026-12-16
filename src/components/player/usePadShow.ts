@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { AppState } from 'react-native';
 
 import { outputLatency } from '@modules/audio-session';
 import {
@@ -14,6 +16,7 @@ import { scheduleOnUI } from 'react-native-worklets';
 
 import { sampleAudio } from '@/lib/analyser';
 import { audioEngine } from '@/lib/audioEngine';
+import { GLOW, keepCalm, newCalm, type Calm } from '@/lib/autoDj/calm';
 import type { DjStage } from '@/lib/autoDj/director';
 import { LEVEL, moveHeight, reliefsOf, type Relief } from '@/lib/autoDj/relief';
 import {
@@ -58,6 +61,21 @@ import { usePlayerStore } from '@/store/player';
 // PAD STAYS LIT; the rest passes through.
 // ---------------------------------------------------------------------------
 
+/** Longer than any light lasts, a slow song's slowest sweep included. */
+const STIRRED_MS = 8000;
+
+/** False while another app, or the Lock Screen, is in front: nothing is seen. */
+function useAwake(): boolean {
+  const [awake, setAwake] = useState(AppState.currentState !== 'background');
+  useEffect(() => {
+    const listening = AppState.addEventListener('change', state =>
+      setAwake(state !== 'background'),
+    );
+    return () => listening.remove();
+  }, []);
+  return awake;
+}
+
 export function usePadShow({
   active,
   box,
@@ -66,6 +84,7 @@ export function usePadShow({
   picks,
   playing,
   reliefs,
+  scheme,
   stage,
 }: {
   /** The playing pad. */
@@ -80,11 +99,14 @@ export function usePadShow({
   playing: boolean;
   /** One a pad, written here: how it stands. */
   reliefs: readonly SharedValue<Relief>[];
+  scheme: 'light' | 'dark';
   stage: DjStage | null;
 }): SharedValue<number> {
   const cues = useSharedValue<Cue[]>([]);
   const dark = useSharedValue(true);
   const spin = useSharedValue(0);
+  const calm = useSharedValue<Calm>(newCalm());
+  const calmAt = useSharedValue(0);
   const heights = useSharedValue<number[]>([]);
   const at = useSharedValue(-1);
   useEffect(() => {
@@ -92,9 +114,10 @@ export function usePadShow({
   }, [active, at]);
   const kick = useSharedValue(0);
   const shown = live && active !== null && box !== null;
+  const glow = GLOW[scheme];
 
   const onFrame = useCallback(
-    ({ timeSincePreviousFrame }: FrameInfo) => {
+    ({ timeSincePreviousFrame, timestamp }: FrameInfo) => {
       'worklet';
       if (!cues.value.length && dark.value) return;
       const passed = (timeSincePreviousFrame ?? 16) / 1000;
@@ -104,9 +127,23 @@ export function usePadShow({
         next = moveCues(cues.value, passed);
         cues.value = next;
       }
+      // What the show asks for, and what is safe to show of it (`calm.ts`).
+      // Timed by the clock: no frame comes through here while the grid rests.
+      const asked: number[] = [];
+      for (let i = 0; i < lights.length; i += 1)
+        asked.push(next.length ? Math.min(1, litBy(next, i, spin.value)) : 0);
+      const shownLit = keepCalm(
+        calm.value,
+        asked,
+        next,
+        (timestamp - calmAt.value) / 1000,
+        glow,
+      );
+      calm.value = shownLit;
+      calmAt.value = timestamp;
       const high: number[] = [];
       for (let i = 0; i < lights.length; i += 1) {
-        const lit = next.length ? litBy(next, i, spin.value) : 0;
+        const lit = shownLit.lit[i];
         if (lights[i].value !== lit) lights[i].value = lit;
         const lift = next.length ? liftBy(next, i) : 0;
         high.push(moveHeight(heights.value[i] ?? 0, lift, passed));
@@ -120,18 +157,34 @@ export function usePadShow({
         if (reliefs[i].value !== relief) reliefs[i].value = relief;
       }
     },
-    [at, cues, dark, heights, lights, reliefs, spin],
+    [at, calm, calmAt, cues, dark, glow, heights, lights, reliefs, spin],
   );
   const clock = useFrameCallback(onFrame, false);
+  // THE CLOCK RUNS WHILE THERE IS A LIGHT TO MOVE, and a while after the last:
+  // it used to run for as long as his sheet was open, paused and dark too.
+  const resting = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rest = useCallback(() => {
+    if (resting.current === null) return;
+    clearTimeout(resting.current);
+    resting.current = null;
+    clock.setActive(false);
+  }, [clock]);
+  const stir = useCallback(() => {
+    if (resting.current === null) clock.setActive(true);
+    else clearTimeout(resting.current);
+    resting.current = setTimeout(rest, STIRRED_MS);
+  }, [clock, rest]);
+  const awake = useAwake();
   useEffect(() => {
-    clock.setActive(shown);
     if (!shown) {
+      rest();
       cues.value = [];
       heights.value = [];
       for (const light of lights) light.value = 0;
       for (const relief of reliefs) relief.value = LEVEL;
     }
-  }, [clock, cues, heights, lights, reliefs, shown]);
+  }, [cues, heights, lights, reliefs, rest, shown]);
+  useEffect(() => rest, [rest]);
 
   const from = useRef<Origin>({ column: 0, row: 0, wide: 1, tall: 1 });
   if (active !== null && box) {
@@ -140,6 +193,7 @@ export function usePadShow({
 
   const send = useCallback(
     (call: Call, picked = false) => {
+      stir();
       const add = cuesOf(call, useAutoDjStore.getState().look, from.current);
       // Added on the UI thread, where the cues move: read and written back
       // from here, the list would be a frame or two old.
@@ -155,12 +209,12 @@ export function usePadShow({
         ),
       );
     },
-    [cues, kick],
+    [cues, kick, stir],
   );
 
   // EVERY BEAT, sent a little ahead of itself to wait for it.
   useEffect(() => {
-    if (!stage || !shown || !playing) return;
+    if (!stage || !shown || !playing || !awake) return;
     const beats = watchBeats(stage, sampleAudio);
     const look = () => {
       const { rate } = usePlayerStore.getState();
@@ -189,7 +243,7 @@ export function usePadShow({
       forget();
       unsubscribe();
     };
-  }, [cues, playing, send, shown, stage]);
+  }, [awake, cues, playing, send, shown, stage]);
 
   // A pad just picked, or that a shuffle or a cut landed on.
   const answered = useRef('');

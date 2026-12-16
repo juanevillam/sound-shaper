@@ -1274,8 +1274,16 @@ so a fast slide renders no pads. Ticks are evenly spaced (`haptics.slide`).
 
 **THE SHOW** (`lib/autoDj/show.ts`, run by `usePadShow`). A rig that hits in
 place on every beat, and a sweep on the bar; both change every four bars, a
-build climbs, a drop lights the grid. Only the playing pad stays lit. The whole
-grid flashes once a bar at most, for photosensitive people.
+build climbs, a drop lights the grid. Only the playing pad stays lit.
+
+**THE SHOW IS SAFE TO LOOK AT, AND A TEST SAYS SO** (`lib/autoDj/calm.ts`,
+2026-12-16). Every pad's light goes through `keepCalm` last, in the app and on
+the web: many pads go up together only on a beat and three times a second at
+most, no pad flashes more than that, and the rest glows. "The whole grid once a
+bar at most" was the rule until then and was not enough: the rig, the sweep and
+the echo flashed over one another, and up to half of the sets broke WCAG's three
+flashes a second in a quick drop. `autoDjCalm.test.ts` runs all 70 in both
+appearances; a new figure or a brighter light has to pass it.
 
 **COLOUR CARRIES THE BEAT, AND SIZE IS THE ACCENT** (`liftAt` in `show.ts`,
 `lib/autoDj/relief.ts`; Juan, 2026-12-15). He asked for "a 3D colored tile grid
